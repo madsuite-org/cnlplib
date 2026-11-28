@@ -20,6 +20,7 @@
  *     CNLP_DECLARE_DEVICE(P)         GPU evaluation (0.2)
  *     CNLP_DECLARE_SINGLE(P)         binary32 evaluation (0.2)
  *     CNLP_DECLARE_FORMATS(P)        other number formats (0.2)
+ *     CNLP_DECLARE_FORMATS_DEVICE(P) other number formats on the device (0.2)
  *
  * SEMANTICS follow NLPModels.jl: indices are 1-based; sparse structures are
  * COO; the Hessian is the lower triangle of
@@ -179,8 +180,11 @@ int64_t cnlp_abi_version(void);
                                 uint8_t* buf, int64_t cap);
 
 /* ── Device evaluation (0.2; optional; witness: P##_device) ───────────────
- * P##_device(id): 1 = CUDA, device 0's primary context; -1 invalid id.
- * Arrays are device pointers, except P##_obj_d's `out` (one host double).
+ * P##_device(id): the device the instance evaluates on, -1 invalid id:
+ *     1 = CUDA (device 0's primary context), 2 = ROCm/HIP (device 0),
+ *     3 = oneAPI/Level Zero (device 0), 4 = Metal (the system default device).
+ * Arrays are device pointers, except P##_obj_d's `out` (one host double); on
+ * Metal an array is an id<MTLBuffer> (as void*), its contents at offset 0.
  * Structures and metadata stay on the host, in the order of the _d arrays.
  * Calls are synchronous. */
 #define CNLP_DECLARE_DEVICE(P)                                                \
@@ -217,6 +221,10 @@ int64_t cnlp_abi_version(void);
  * callbacks take type-erased arrays of format-k elements with the core
  * lengths; `obj_weight` points to one element.  Status 1 for k out of range,
  * 4 for an unsupported prec. */
+/* Number formats on the device (0.2; optional; witness: P##_xobj_d): the _x
+ * callbacks with device arrays, as in the device tier (P##_device says which
+ * device; `out` and `obj_weight` are one host element).  A device without
+ * binary64 (Metal) has this tier, in `double_binary32`, and no P##_obj_d. */
 #define CNLP_DECLARE_FORMATS(P)                                               \
     int64_t P##_nformats(int64_t id);                                         \
     int64_t P##_format_name(int64_t id, int64_t k, uint8_t* buf, int64_t cap); \
@@ -232,6 +240,17 @@ int64_t cnlp_abi_version(void);
                       void* vals);                                            \
     int64_t P##_xhess(int64_t id, int64_t k, int64_t prec, const void* x,     \
                       const void* y, const void* obj_weight, void* vals);
+#define CNLP_DECLARE_FORMATS_DEVICE(P)                                        \
+    int64_t P##_xobj_d (int64_t id, int64_t k, int64_t prec, const void* x,   \
+                        void* out);                                           \
+    int64_t P##_xgrad_d(int64_t id, int64_t k, int64_t prec, const void* x,   \
+                        void* g);                                             \
+    int64_t P##_xcons_d(int64_t id, int64_t k, int64_t prec, const void* x,   \
+                        void* c);                                             \
+    int64_t P##_xjac_d (int64_t id, int64_t k, int64_t prec, const void* x,   \
+                        void* vals);                                          \
+    int64_t P##_xhess_d(int64_t id, int64_t k, int64_t prec, const void* x,   \
+                        const void* y, const void* obj_weight, void* vals);
 
 /* DLPack {code, bits, lanes} of a format name (formats/numbers.md): 0 for
  * binary32/64/128 and their aliases, 1 otherwise. */
