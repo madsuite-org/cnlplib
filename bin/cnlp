@@ -78,7 +78,9 @@ devices() {
 # (sha256 `-`: in the SHA256SUMS next to the asset; versioned-url has `{version}`), every line
 # for this machine, best first: the platform with each usable device, then the host build
 lookup_all() {
-    for p in $(for d in $(devices); do echo "$PLAT-$d"; done) "$PLAT" any; do
+    # Windows on ARM runs the x86_64 build under x64 emulation (Julia has no Windows arm64)
+    fb=""; [ "$PLAT" = windows-aarch64 ] && fb=windows-x86_64
+    for p in $(for d in $(devices); do echo "$PLAT-$d"; done) "$PLAT" $fb any; do
         awk -F'\t' -v n="$1" -v p="$p" '$1 == n && $3 == p' "$INDEX"
     done
 }
@@ -276,7 +278,7 @@ install_one() {
     src="$stage/x"
     if [ "$(ls -A "$src" | wc -l)" -eq 1 ] && [ -d "$src/$(ls -A "$src")" ]; then src="$src/$(ls -A "$src")"; fi
     case "$kind" in
-        lib) ls "$src/lib/lib$n".* >/dev/null 2>&1 || die "the asset for $req has no lib/lib$n.<ext>" ;;
+        lib) ls "$src/lib/lib$n".* "$src/bin/lib$n".dll >/dev/null 2>&1 || die "the asset for $req has no lib/lib$n.<ext>" ;;
         solver) ls "$src/lib/libcnlp_$n".* >/dev/null 2>&1 || die "the asset for $req has no lib/libcnlp_$n.<ext>" ;;
     esac
     link_artifacts "$src" "${url%/*}" "$req"

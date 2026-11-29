@@ -2,10 +2,22 @@
  * that can be instantiated from one integer or from nothing: the way C, Python and
  * `cnlp solve` use it. A library that needs anything its bundle lacks fails here.
  *
- *   cc -std=c99 -o smoke smoke.c -ldl && ./smoke path/to/libNAME.so [N]
+ *   cc -std=c99 -o smoke smoke.c -ldl -lm && ./smoke path/to/libNAME.so [N]
+ *   (macOS: libNAME.dylib; Windows: gcc -o smoke.exe smoke.c, then bin/libNAME.dll, which
+ *   LoadLibrary takes instead of dlopen)
  */
+#ifdef _WIN32
+#include <windows.h>
+#include <stdio.h>
+#define dlopen(p, f) ((void*)LoadLibraryA(p))
+#define dlsym(h, s) ((void*)GetProcAddress((HMODULE)(h), (s)))
+static const char* dlerror(void) { static char b[64]; snprintf(b, sizeof b, "error %lu", (unsigned long)GetLastError()); return b; }
+#define RTLD_NOW 0
+#define RTLD_LOCAL 0
+#else
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

@@ -62,7 +62,14 @@ written with ExaModels are compiled into one with ExaModelsCompiler
 
 One archive per platform, named `<name>-<platform>.tar.gz`, where `<name>` is the registry
 name (lowercase, `[a-z0-9_]`) and `<platform>` is `<os>-<arch>` (`linux-x86_64`,
-`linux-aarch64`, `macos-aarch64`, `windows-x86_64`). A library with a device tier is also
+`linux-aarch64`, `macos-aarch64`, `windows-x86_64`). The library workflow builds the host build for the
+platforms in its `platforms` input (any of `linux-x86_64`, `linux-aarch64`, `macos-aarch64`,
+`macos-x86_64`, `windows-x86_64`; the default is `linux-x86_64` alone), the non-Linux ones on
+GitHub-hosted runners. On macOS and Windows the Julia runtime stays in the bundle
+(`scripts/package-bundle.sh`); Windows has no privatized runtime, so a Windows library loads
+from C and Python but not into Julia, and its library is `bin/lib<name>.dll`. Windows on ARM
+uses the x86_64 build (x64 emulation; Julia has no Windows arm64), which the workflow checks
+there. A library with a device tier is also
 published per backend: `<name>-<platform>.tar.gz` holds the host (CPU) build only, and
 `<name>-<platform>-<device>.tar.gz` (`-cuda`) the host build with that device tier; `cnlp
 install` takes the one the machine supports. The name carries no version, so each

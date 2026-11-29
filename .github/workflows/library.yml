@@ -61,6 +61,14 @@ on:
         description: Number of parallel chunk builds joined into one library ("1" for one build)
         default: "1"
         type: string
+      platforms:
+        description: >-
+          Platforms the host (CPU) build is made for, as JSON: any of linux-x86_64, linux-aarch64,
+          macos-aarch64, macos-x86_64, windows-x86_64 (the last also checked on Windows on ARM,
+          under x64 emulation). Device builds are linux-x86_64 only; chunked builds are
+          linux-x86_64 only.
+        default: '["linux-x86_64"]'
+        type: string
       cnlplib-ref:
         description: The cnlplib revision whose scripts the jobs run (the one this workflow is called at)
         default: main
@@ -85,12 +93,22 @@ jobs:
           DEVICE: ${{ inputs.device }}
           GPU: ${{ inputs.runs-on }}
           CPU: ${{ inputs.cpu-runs-on }}
+          PLATFORMS: ${{ inputs.platforms }}
+          CHUNKS: ${{ inputs.chunks }}
         run: |
-          echo "chunks=$(seq 0 $(( ${{ inputs.chunks }} - 1 )) | jq -sc 'map(tostring)')" >> "$GITHUB_OUTPUT"
-          # one build per backend: the host build, and the device build if asked for
-          v=$(jq -nc --arg cpu "$CPU" '[{name: "cpu", device: "", platform: "linux-x86_64", runs: $cpu}]')
+          echo "chunks=$(seq 0 $(( CHUNKS - 1 )) | jq -sc 'map(tostring)')" >> "$GITHUB_OUTPUT"
+          # one build per backend and platform: the host build on each platform (linux-x86_64 on
+          # our runners, the others on GitHub-hosted ones), and the device build if asked for
+          [ "$CHUNKS" = 1 ] || PLATFORMS='["linux-x86_64"]'
+          v=$(echo "$PLATFORMS" | jq -c --arg cpu "$CPU" 'map(
+                {platform: ., device: "",
+                 name: (if . == "linux-x86_64" then "cpu" else "cpu-" + . end),
+                 os: (split("-")[0]),
+                 runs: ({"linux-x86_64": $cpu, "linux-aarch64": "[\"ubuntu-24.04-arm\"]",
+                         "macos-aarch64": "[\"macos-15\"]", "macos-x86_64": "[\"macos-15-intel\"]",
+                         "windows-x86_64": "[\"windows-latest\"]"}[.] // error("unknown platform " + .))})')
           [ -z "$DEVICE" ] || v=$(echo "$v" | jq -c --arg d "$DEVICE" --arg gpu "$GPU" \
-              '. + [{name: $d, device: $d, platform: ("linux-x86_64-" + $d), runs: $gpu}]')
+              '. + [{name: $d, device: $d, platform: ("linux-x86_64-" + $d), os: "linux", runs: $gpu}]')
           echo "variants=$v" >> "$GITHUB_OUTPUT"
 
   build:
@@ -98,8 +116,12 @@ jobs:
     if: inputs.chunks == '1'
     runs-on: ${{ fromJSON(matrix.variant.runs) }}
     strategy:
+      fail-fast: false
       matrix:
         variant: ${{ fromJSON(needs.plan.outputs.variants) }}
+    defaults:
+      run:
+        shell: bash
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -134,19 +156,42 @@ jobs:
           EXAMODELSCOMPILER_REV: ${{ inputs.examodelscompiler-rev }}
         run: julia --startup-file=no cnlplib/scripts/build-library.jl package "${{ inputs.name }}" build ${{ matrix.variant.device }}
       - name: Check
+        # CNLPLib loads the library into Julia, which needs its privatized runtime: Linux here
+        if: matrix.variant.os == 'linux'
         run: julia --startup-file=no cnlplib/scripts/check-library.jl "build/${{ inputs.name }}/lib/lib${{ inputs.name }}.so" "${{ inputs.check-size }}"
       - name: PTX ISA of the device code
         if: matrix.variant.device != ''
         run: sh cnlplib/scripts/check-ptx.sh "build/${{ inputs.name }}" "${{ inputs.max-ptx }}"
+      - name: Package (self-contained)
+        if: matrix.variant.os != 'linux'
+        run: sh cnlplib/scripts/package-bundle.sh "build/${{ inputs.name }}" "${{ inputs.name }}" "${{ steps.version.outputs.version }}" "${{ matrix.variant.platform }}" package/LICENSE
       - name: Package
+        if: matrix.variant.os == 'linux'
         run: cnlplib/scripts/package-library.sh "build/${{ inputs.name }}" "${{ inputs.name }}" "${{ steps.version.outputs.version }}" "${{ matrix.variant.platform }}" package/LICENSE "${{ matrix.variant.device }}"
       - name: Load it in a plain C process
         run: |
-          cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c -ldl -lm
-          mkdir unpacked && tar -xzf "${{ inputs.name }}-${{ matrix.variant.platform }}.tar.gz" -C unpacked
-          # as installed: the official Julia runtime (setup-julia's) linked in
-          sh cnlplib/scripts/link-artifacts.sh "unpacked/${{ inputs.name }}"
-          env -i PATH=/usr/bin:/bin ./smoke "unpacked/${{ inputs.name }}/lib/lib${{ inputs.name }}.so" "${{ inputs.check-size }}"
+          N="${{ inputs.name }}"
+          mkdir unpacked && tar -xzf "$N-${{ matrix.variant.platform }}.tar.gz" -C unpacked
+          case "${{ matrix.variant.os }}" in
+            linux)
+              cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c -ldl -lm
+              # as installed: the official Julia runtime (setup-julia's) linked in
+              sh cnlplib/scripts/link-artifacts.sh "unpacked/$N"
+              env -i PATH=/usr/bin:/bin ./smoke "unpacked/$N/lib/lib$N.so" "${{ inputs.check-size }}" ;;
+            macos)
+              cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c
+              env -i PATH=/usr/bin:/bin ./smoke "unpacked/$N/lib/lib$N.dylib" "${{ inputs.check-size }}" ;;
+            windows)
+              gcc -std=c99 -O2 -o smoke.exe cnlplib/scripts/smoke.c
+              PATH="$PWD/unpacked/$N/bin:$PATH" ./smoke.exe "unpacked/$N/bin/lib$N.dll" "${{ inputs.check-size }}" ;;
+          esac
+      - name: Keep the Windows check program for Windows on ARM
+        if: matrix.variant.os == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.name }}-smoke-windows
+          path: smoke.exe
+          retention-days: 1
       - name: Sources of the GPL and LGPL libraries in the runtime
         # once per release: every variant carries the same runtime
         if: matrix.variant.name == 'cpu'
@@ -159,6 +204,28 @@ jobs:
           path: |
             ${{ inputs.name }}-${{ matrix.variant.platform }}.tar.gz
             ${{ inputs.name }}-sources-gpl.tar
+
+  windows-arm:
+    # Julia publishes no Windows arm64 build, so juliac cannot make one; Windows on ARM runs
+    # the x86_64 library under x64 emulation, which this checks
+    needs: build
+    if: inputs.chunks == '1' && contains(fromJSON(inputs.platforms), 'windows-x86_64')
+    runs-on: windows-11-arm
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.name }}-library-cpu-windows-x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.name }}-smoke-windows
+      - name: Load the x86_64 library on Windows on ARM
+        run: |
+          N="${{ inputs.name }}"
+          mkdir unpacked && tar -xzf "$N-windows-x86_64.tar.gz" -C unpacked
+          PATH="$PWD/unpacked/$N/bin:$PATH" ./smoke.exe "unpacked/$N/bin/lib$N.dll" "${{ inputs.check-size }}"
 
   chunk:
     needs: plan
@@ -271,7 +338,7 @@ jobs:
             ${{ inputs.name }}-sources-gpl.tar
 
   publish:
-    needs: [build, assemble]
+    needs: [build, windows-arm, assemble]
     if: >-
       always() && contains(needs.*.result, 'success') && !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled') &&

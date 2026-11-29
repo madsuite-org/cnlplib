@@ -121,7 +121,9 @@ def main():
                 # `<platform>-<device>` the host tier and that device tier
                 variants = [(plat, be if kind == "solver" else "cpu") for plat in sorted(e["platforms"])]
                 if kind == "lib" and "url" not in e:
-                    variants += [(f"{plat}-{d}", f"cpu,{d}") for plat in sorted(e["platforms"]) for d in e.get("device", [])]
+                    # device builds are linux-x86_64 only
+                    variants += [(f"{plat}-{d}", f"cpu,{d}") for plat in sorted(e["platforms"])
+                                 for d in e.get("device", []) if plat == "linux-x86_64"]
                 for plat, be in variants:
                     asset = f"{n}-{plat}.tar.gz"
                     if "url" in e:
