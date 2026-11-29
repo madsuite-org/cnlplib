@@ -21,9 +21,12 @@ Native byte order; arrays are contiguous.
 | `binary128` | `f128` | 16 | IEEE binary128, never another `long double` | IEEE 754-2019; C23 `_Float128` |
 | `double_binary64` | `dd` | 16 | `{hi, lo}` binary64, value `hi + lo`, `\|lo\| <= ulp(hi)/2` | layout of IBM extended double (`__ibm128`) |
 | `quad_binary64` | `qd` | 32 | four binary64 of decreasing magnitude, value their sum, each `<= ulp/2` of the previous | layout of QD's `double[4]` |
+| `double_binary32` | `ds` | 8 | `{hi, lo}` binary32, value `hi + lo`, `\|lo\| <= ulp(hi)/2` | layout of MultiFloats.jl's `Float32x2` |
 | `apfloat:prec=N` | | 16 + 8⌈N/64⌉ | arbitrary precision, below | MPFR's number model |
 
-In `dd` and `qd`, infinities and NaNs are in the first term and the rest are zero.
+In `dd`, `qd` and `ds`, infinities and NaNs are in the first term and the rest are zero.
+`ds` is about binary64 precision (48 significand bits) in binary32 arithmetic, for devices
+without binary64 (Apple GPUs); its exponent range is binary32's.
 
 **apfloat.** `struct { int32_t kind; int32_t sign; int64_t exp; uint64_t limb[L]; }`,
 `L = ceil(N/64)`, `N >= 2`. `kind`: 0 finite nonzero, 1 zero, 2 infinity, 3 NaN. `sign`:
