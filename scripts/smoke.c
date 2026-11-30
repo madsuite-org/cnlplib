@@ -37,14 +37,22 @@ int main(int argc, char** argv) {
         double *x = calloc(n + 1, 8), *l = calloc(n + 1, 8), *u = calloc(n + 1, 8), *lc = calloc(m + 1, 8), *uc = calloc(m + 1, 8), f = NAN;
         int64_t st = ((int64_t (*)(int64_t, double*, double*, double*, double*, double*))SYM("meta"))(id, x, l, u, lc, uc);
         int64_t (*ob)(int64_t, const double*, double*) = (int64_t (*)(int64_t, const double*, double*))SYM("obj");
-        st |= ob(id, x, &f);
+        /* like check-library.jl: x0 projected onto the bounds (some start points lie outside
+         * them), then a point near it, then a small point (log(1 + t) can be undefined at x0
+         * but defined near the origin); the first where the objective is finite is reported */
+        double *x0 = calloc(n + 1, 8);
+        for (int64_t i = 0; i < n; i++) { x0[i] = x[i]; x[i] = fmin(fmax(x[i], l[i]), u[i]); }
         const char* pt = "x0";
+        if (!st) st |= ob(id, x, &f);
         if (!st && !isfinite(f)) {
-            /* x0 can sit where the model is not finite (a log at a bound); like
-             * check-library.jl, try the point near it before failing */
-            for (int64_t i = 0; i < n; i++) x[i] += 0.1 * sin((double)(i + 1));
+            for (int64_t i = 0; i < n; i++) x[i] = fmin(fmax(x0[i] + 0.1 * sin((double)(i + 1)), l[i]), u[i]);
             st |= ob(id, x, &f); pt = "near x0";
         }
+        if (!st && !isfinite(f)) {
+            for (int64_t i = 0; i < n; i++) x[i] = fmin(fmax(0.01 * sin((double)(i + 1)), l[i]), u[i]);
+            st |= ob(id, x, &f); pt = "a small point";
+        }
+        free(x0);
         if (st || !isfinite(f)) { printf("%-24s FAILED to evaluate\n", p); failed = 1; }
         else { printf("%-24s ok: nvar %lld, ncon %lld, f(%s) = %g\n", p, (long long)n, (long long)m, pt, f); evaluated++; }
         free(x); free(l); free(u); free(lc); free(uc);
