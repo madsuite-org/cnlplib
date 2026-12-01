@@ -3,6 +3,11 @@
 # is present) their device callbacks compared with the host ones. Nothing is solved.
 #
 #   julia scripts/check-library.jl LIBPATH [N]
+#
+# CNLP_CHECK_PART=k/P, if set, checks only the k-th (from 0) of P contiguous parts of the
+# model list. The cnlp ABI has no call that frees an instance, so a process holds every
+# device instance it creates until it exits; checking a large library in parts, one process
+# each, keeps that within the GPU's memory.
 using Pkg
 Pkg.activate(; temp = true)
 Pkg.add([Pkg.PackageSpec(url = "https://github.com/madsuite-org/cnlplib", subdir = "interfaces/CNLPLib.jl"),
@@ -16,7 +21,15 @@ lib = CNLPLib.load(libpath)
 gpu = CUDA.functional()
 rel(a, b) = maximum(abs, Array(a) .- b; init = 0.0) / max(1.0, maximum(abs, b; init = 0.0))
 failed = String[]
-for model in CNLPLib.available_models(lib)
+models = CNLPLib.available_models(lib)
+partspec = get(ENV, "CNLP_CHECK_PART", "")
+if !isempty(partspec)
+    k, np = parse.(Int, split(partspec, '/'))
+    0 <= k < np || error("CNLP_CHECK_PART=$partspec: need 0 <= k < P")
+    m = length(models)
+    models = models[(div(k * m, np) + 1):div((k + 1) * m, np)]
+end
+for model in models
     # P_argtype (copy-out): "" for a fixed model, else comma-separated `type|description`
     fp = Libdl.dlsym(lib.handle, Symbol(model, "_argtype"))
     buf = zeros(UInt8, 1024)
