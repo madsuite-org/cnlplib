@@ -3,6 +3,11 @@
 # is present) their device callbacks compared with the host ones. Nothing is solved.
 #
 #   julia scripts/check-library.jl LIBPATH [N]
+#
+# The cnlp ABI has no call that frees an instance, so a process holds every device instance
+# it creates until it exits. A library of more than CNLP_CHECK_PART_SIZE models (default
+# 100) is therefore checked in parts of about that many, each in its own process running this
+# script with CNLP_CHECK_PART=k/P (the k-th, from 0, of P contiguous parts of the model list).
 using Pkg
 Pkg.activate(; temp = true)
 Pkg.add([Pkg.PackageSpec(url = "https://github.com/madsuite-org/cnlplib", subdir = "interfaces/CNLPLib.jl"),
@@ -16,7 +21,25 @@ lib = CNLPLib.load(libpath)
 gpu = CUDA.functional()
 rel(a, b) = maximum(abs, Array(a) .- b; init = 0.0) / max(1.0, maximum(abs, b; init = 0.0))
 failed = String[]
-for model in CNLPLib.available_models(lib)
+models = CNLPLib.available_models(lib)
+partspec = get(ENV, "CNLP_CHECK_PART", "")
+np = cld(length(models), parse(Int, get(ENV, "CNLP_CHECK_PART_SIZE", "100")))
+if isempty(partspec) && np > 1
+    rc = 0
+    for k in 0:(np - 1)
+        cmd = addenv(`$(Base.julia_cmd()) --startup-file=no $(@__FILE__) $(ARGS)`, "CNLP_CHECK_PART" => "$k/$np")
+        success(pipeline(cmd; stdout, stderr)) || (rc = 1)
+    end
+    flush(stdout); flush(stderr)
+    ccall(:_exit, Cvoid, (Cint,), rc)
+end
+if !isempty(partspec)
+    k, np = parse.(Int, split(partspec, '/'))
+    0 <= k < np || error("CNLP_CHECK_PART=$partspec: need 0 <= k < P")
+    m = length(models)
+    models = models[(div(k * m, np) + 1):div((k + 1) * m, np)]
+end
+for model in models
     # P_argtype (copy-out): "" for a fixed model, else comma-separated `type|description`
     fp = Libdl.dlsym(lib.handle, Symbol(model, "_argtype"))
     buf = zeros(UInt8, 1024)

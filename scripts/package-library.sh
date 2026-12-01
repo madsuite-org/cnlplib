@@ -29,7 +29,16 @@ set -eu
 B=$1 NAME=$2 VERSION=$3 PLAT=$4 LIC=$5 DEVICE=${6:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
 S=$(mktemp -d); mkdir "$S/$NAME"; cp -a "$B"/. "$S/$NAME"/
-rm -rf "$S/$NAME/share"
+# share/ goes, except the artifacts the bundle carries in share/julia/artifacts: a bundled
+# runtime looks for artifacts only in its own depot (ExaModelsCompiler's BundleDepot), and a
+# package it loads may need one (OpenSpecFun_jll, under SpecialFunctions)
+if [ -d "$S/$NAME/share/julia/artifacts" ]; then
+    mv "$S/$NAME/share/julia/artifacts" "$S/artifacts.keep"
+    rm -rf "$S/$NAME/share"; mkdir -p "$S/$NAME/share/julia"
+    mv "$S/artifacts.keep" "$S/$NAME/share/julia/artifacts"
+else
+    rm -rf "$S/$NAME/share"
+fi
 cp "$LIC" "$S/$NAME/LICENSE"
 cp "$HERE/THIRD_PARTY_NOTICES" "$S/$NAME/THIRD_PARTY_NOTICES"
 # the runtime the bundle carries: lib/..._libjulia.so.X.Y.Z

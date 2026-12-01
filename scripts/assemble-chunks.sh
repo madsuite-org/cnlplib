@@ -4,8 +4,8 @@
 #   scripts/assemble-chunks.sh NAME OUT CHUNK_BUNDLE...   -> OUT/lib/libNAME.so
 #
 # Each CHUNK_BUNDLE is a bundle built by scripts/build-library.jl with CNLP_CHUNK set
-# (NAME_k/lib/libNAME_k.so, its Julia runtime, and MODELS). The bundles are merged into OUT
-# by moving their files (a file present in two of them must be the same file; the chunk
+# (NAME_k/lib/libNAME_k.so, its Julia runtime, its share/julia artifacts, and MODELS). The
+# bundles are merged into OUT by moving their files (a file present in two of them must be the same file; the chunk
 # bundles are consumed), and libNAME.so is written: a small C
 # library that answers the library-level calls (cnlp_abi_version, cnlp_nmodels,
 # cnlp_model_name) for all the models, and lists every libNAME_k.so as a dependency. A symbol
@@ -25,7 +25,7 @@ for B in "$@"; do
     S=$(readelf -d "$B/lib/lib$C.so" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p')
     [ -z "$S" ] || [ "$S" = "lib$C.so" ] || { echo "$B: SONAME $S is not lib$C.so"; exit 1; }
     # the list first: the loop moves files out of the tree find would still be walking
-    L=$(mktemp); (cd "$B" && find . \( -type f -o -type l \) ! -name MODELS ! -path './share/*') > "$L"
+    L=$(mktemp); (cd "$B" && find . \( -type f -o -type l \) ! -name MODELS) > "$L"
     while read -r f; do
         if [ -L "$B/$f" ] && [ -L "$OUT/$f" ] && [ "$(readlink "$B/$f")" != "$(readlink "$OUT/$f")" ]; then
             # a versioned soname link (libstdc++.so.6) that chunks built on different

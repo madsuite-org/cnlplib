@@ -191,9 +191,9 @@ jobs:
           CNLP_CHUNK: ${{ matrix.chunk }}/${{ inputs.chunks }}
         run: julia --startup-file=no cnlplib/scripts/build-library.jl package "${{ inputs.name }}" build ${{ matrix.variant.device }}
       - name: Pack the chunk
-        # without share/: the artifacts juliac bundles there (pocl alone is ~300 MB) are not
-        # packed into the library, so carrying them to the join only costs time
-        run: tar -C build --exclude "${{ inputs.name }}_${{ matrix.chunk }}/share" -cf "chunk-${{ matrix.chunk }}.tar" "${{ inputs.name }}_${{ matrix.chunk }}"
+        # with share/: a bundle's runtime looks for its artifacts only in its own share/julia
+        # (ExaModelsCompiler's BundleDepot), so the join keeps them, as a single build does
+        run: tar -C build -cf "chunk-${{ matrix.chunk }}.tar" "${{ inputs.name }}_${{ matrix.chunk }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.name }}-chunk-${{ matrix.variant.name }}-${{ matrix.chunk }}
