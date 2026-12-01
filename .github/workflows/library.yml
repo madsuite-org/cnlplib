@@ -244,14 +244,7 @@ jobs:
           for t in chunks/chunk-*.tar; do tar -C build/chunks -xf "$t" && rm "$t"; done
           sh cnlplib/scripts/assemble-chunks.sh "${{ inputs.name }}" "build/${{ inputs.name }}" build/chunks/${{ inputs.name }}_*
       - name: Check
-        # one process per chunk's share of the models: a process keeps every device instance
-        # it creates (the ABI cannot free one), and the whole library at once exhausts a GPU
-        run: |
-          rc=0
-          for k in $(seq 0 $(( ${{ inputs.chunks }} - 1 ))); do
-            CNLP_CHECK_PART=$k/${{ inputs.chunks }} julia --startup-file=no cnlplib/scripts/check-library.jl "build/${{ inputs.name }}/lib/lib${{ inputs.name }}.so" "${{ inputs.check-size }}" || rc=1
-          done
-          exit $rc
+        run: julia --startup-file=no cnlplib/scripts/check-library.jl "build/${{ inputs.name }}/lib/lib${{ inputs.name }}.so" "${{ inputs.check-size }}"
       - name: PTX ISA of the device code
         if: matrix.variant.device != ''
         run: sh cnlplib/scripts/check-ptx.sh "build/${{ inputs.name }}" "${{ inputs.max-ptx }}"
