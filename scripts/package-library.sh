@@ -64,6 +64,24 @@ for f in $(ls -A "$S/$NAME/lib/julia"); do
 done
 printf 'julia-%s lib/julia\n' "$JULIA" > "$S/$NAME/ARTIFACTS"
 
+# No file may need a newer glibc than the official Julia does, or the library loads only on
+# machines as new as the one that built it. A build machine with a newer system libstdc++ than
+# Julia's own puts that one in the bundle (Julia loads the newer of the two; the builds set
+# JULIA_PROBE_LIBSTDCXX=0 against this), and it needs that machine's glibc.
+glibc_max() { objdump -T "$1" 2>/dev/null | grep -o 'GLIBC_2\.[0-9]*' | sort -t. -k2 -n -u | tail -1; }
+limit=""
+for f in "$JL"/*.so*; do
+    [ -f "$f" ] || continue
+    g=$(glibc_max "$f"); [ -n "$g" ] || continue
+    [ -z "$limit" ] || [ "${g#GLIBC_2.}" -gt "${limit#GLIBC_2.}" ] && limit=$g
+done
+bad=""
+for f in $(find "$S/$NAME/lib" -type f -name '*.so*'); do
+    g=$(glibc_max "$f"); [ -n "$g" ] || continue
+    [ "${g#GLIBC_2.}" -le "${limit#GLIBC_2.}" ] || bad="$bad\n  ${f#"$S/"} needs $g"
+done
+[ -z "$bad" ] || { printf "files need a newer glibc than the official Julia ($limit):$bad\n"; exit 1; }
+
 OUT="$NAME-$PLAT.tar.gz"
 tar -C "$S" -czf "$OUT" "$NAME"
 rm -rf "$S"
