@@ -132,6 +132,8 @@ jobs:
       - name: Build
         env:
           EXAMODELSCOMPILER_REV: ${{ inputs.examodelscompiler-rev }}
+          # Julia's own libstdc++, not a newer one of the build machine, goes into the bundle
+          JULIA_PROBE_LIBSTDCXX: "0"
         run: julia --startup-file=no cnlplib/scripts/build-library.jl package "${{ inputs.name }}" build ${{ matrix.variant.device }}
       - name: Check
         run: julia --startup-file=no cnlplib/scripts/check-library.jl "build/${{ inputs.name }}/lib/lib${{ inputs.name }}.so" "${{ inputs.check-size }}"
@@ -188,6 +190,8 @@ jobs:
       - name: Build chunk ${{ matrix.chunk }}
         env:
           EXAMODELSCOMPILER_REV: ${{ inputs.examodelscompiler-rev }}
+          # Julia's own libstdc++, not a newer one of the build machine, goes into the bundle
+          JULIA_PROBE_LIBSTDCXX: "0"
           CNLP_CHUNK: ${{ matrix.chunk }}/${{ inputs.chunks }}
         run: julia --startup-file=no cnlplib/scripts/build-library.jl package "${{ inputs.name }}" build ${{ matrix.variant.device }}
       - name: Pack the chunk
