@@ -121,6 +121,8 @@ jobs:
       run:
         shell: bash
     strategy:
+      # a platform's failure leaves the others to finish (nothing is published unless all do)
+      fail-fast: false
       matrix:
         variant: ${{ fromJSON(needs.plan.outputs.variants) }}
     outputs:
@@ -241,6 +243,8 @@ jobs:
       run:
         shell: bash
     strategy:
+      # a platform's failure leaves the others to finish (nothing is published unless all do)
+      fail-fast: false
       matrix:
         variant: ${{ fromJSON(needs.plan.outputs.variants) }}
     steps:

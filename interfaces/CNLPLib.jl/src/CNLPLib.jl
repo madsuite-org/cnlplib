@@ -168,8 +168,11 @@ function load(path::AbstractString)
         "$path is an unbundled juliac library (it links the standard libjulia): build it as a " *
         "bundle (`juliac --bundle`), which carries its own Julia runtime"))
     blas_libs = [l.libname for l in BLAS.get_config().loaded_libs]
-    handle = Libdl.dlopen(String(path), Libdl.RTLD_LOCAL | Libdl.RTLD_DEEPBIND)
-    return CLib(String(path), handle, blas_libs)
+    # absolute: Windows looks for a DLL's dependencies next to it only when it is opened
+    # by an absolute path (and dlopen reads a slash-free relative path as a soname)
+    path = abspath(path)
+    handle = Libdl.dlopen(path, Libdl.RTLD_LOCAL | Libdl.RTLD_DEEPBIND)
+    return CLib(path, handle, blas_libs)
 end
 
 """
