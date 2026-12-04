@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -69,7 +70,14 @@ def load(path: str | os.PathLike[str]) -> ctypes.CDLL:
     """dlopen the shared library (RTLD_LOCAL | RTLD_DEEPBIND, so its bundled
     runtime does not leak symbols into, or take them from, the process)."""
     flags = getattr(os, "RTLD_LOCAL", 0) | getattr(os, "RTLD_DEEPBIND", 0)
-    return ctypes.CDLL(os.path.abspath(os.fspath(path)), mode=flags)
+    path = os.path.abspath(os.fspath(path))
+    if sys.platform == "win32":
+        # a bundled Julia runtime loads its own libraries by name when it starts, and
+        # Windows looks for those on PATH, not next to the runtime
+        d = os.path.dirname(path)
+        if d not in os.environ.get("PATH", "").split(os.pathsep):
+            os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+    return ctypes.CDLL(path, mode=flags)
 
 
 # `@name` is a library name; any other string is a filesystem path, as written.
