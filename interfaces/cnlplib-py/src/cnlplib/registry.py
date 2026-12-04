@@ -21,6 +21,11 @@ def _home():
     return os.environ.get("CNLPLIB_HOME", os.path.join(os.path.expanduser("~"), ".cnlplib"))
 
 
+def _libdir():
+    """Where a bundle keeps its shared libraries: lib/, and bin/ on Windows."""
+    return "bin" if sys.platform == "win32" else "lib"
+
+
 def _ext():
     return {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
 
@@ -79,7 +84,7 @@ def registry_lib(name: str) -> str:
     """A registry library's file: installed (for `name`, under any channel; for
     `name@channel`, installed with that request), else installed now."""
     n = name.partition("@")[0]
-    f = os.path.join(_home(), "lib", n, "lib", f"lib{n}{_ext()}")
+    f = os.path.join(_home(), "lib", n, _libdir(), f"lib{n}{_ext()}")
     cur = _installed(n)
     if not (os.path.isfile(f) and (n == name or (cur is not None and cur[2] == name))):
         install(name)
