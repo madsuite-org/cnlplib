@@ -187,7 +187,13 @@ jobs:
           [ ! -f "unpacked/${{ inputs.name }}/ARTIFACTS" ] || sh cnlplib/scripts/link-artifacts.sh "unpacked/${{ inputs.name }}"
           # Windows finds a DLL's dependencies on PATH as well: keep only the system's there
           case "$RUNNER_OS" in Windows) P="$(cygpath -u "$SYSTEMROOT")/System32:/usr/bin" ;; *) P=/usr/bin:/bin ;; esac
-          env -i PATH="$P" ./smoke "unpacked/${{ inputs.name }}/${{ format(matrix.variant.lib, inputs.name) }}" "${{ inputs.check-size }}"
+          # in parts of 200 models, one process each: a process keeps every instance it makes
+          lib="unpacked/${{ inputs.name }}/${{ format(matrix.variant.lib, inputs.name) }}"
+          n=$(env -i PATH="$P" ./smoke "$lib" count | tr -d '\r')
+          [ "${n:-0}" -gt 0 ] 2> /dev/null || { echo "smoke: no models counted in $lib"; exit 1; }
+          rc=0
+          for k in $(seq 0 200 $((n - 1))); do env -i PATH="$P" ./smoke "$lib" "${{ inputs.check-size }}" "$k" 200 || rc=1; done
+          exit $rc
       - name: Sources of the GPL and LGPL libraries in the runtime
         # once per release: every variant carries the same runtime
         if: matrix.variant.name == 'cpu'
@@ -245,7 +251,9 @@ jobs:
       - name: Pack the chunk
         # with share/: a bundle's runtime looks for its artifacts only in its own share/julia
         # (ExaModelsCompiler's BundleDepot), so the join keeps them, as a single build does
-        run: tar -C build -cf "chunk-${{ matrix.chunk }}.tar" "${{ inputs.name }}_${{ matrix.chunk }}"
+        run: |
+          tar -C build -cf "chunk-${{ matrix.chunk }}.tar" "${{ inputs.name }}_${{ matrix.chunk }}"
+          tar -tf "chunk-${{ matrix.chunk }}.tar" > /dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.name }}-chunk-${{ matrix.variant.name }}-${{ matrix.chunk }}
@@ -302,8 +310,29 @@ jobs:
           pattern: ${{ inputs.name }}-chunk-${{ matrix.variant.name }}-*
           path: chunks
           merge-multiple: true
+      # a self-hosted runner has left a chunk truncated on its disk ("Unexpected EOF in
+      # archive"): read every chunk through, and download them all again once if one fails
+      - name: Read the chunks through
+        id: chunks
+        run: |
+          bad=0
+          for k in $(seq 0 $(( ${{ inputs.chunks }} - 1 ))); do
+            tar -tf "chunks/chunk-$k.tar" > /dev/null 2>&1 || { echo "chunk $k missing or truncated"; bad=1; }
+          done
+          echo "bad=$bad" >> "$GITHUB_OUTPUT"
+      - if: steps.chunks.outputs.bad == '1'
+        run: rm -rf chunks
+      - if: steps.chunks.outputs.bad == '1'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ inputs.name }}-chunk-${{ matrix.variant.name }}-*
+          path: chunks
+          merge-multiple: true
       - name: Join the chunks
         run: |
+          for k in $(seq 0 $(( ${{ inputs.chunks }} - 1 ))); do
+            tar -tf "chunks/chunk-$k.tar" > /dev/null || { echo "chunk $k is still missing or truncated"; exit 1; }
+          done
           mkdir -p build/chunks
           for t in chunks/chunk-*.tar; do tar -C build/chunks -xf "$t" && rm "$t"; done
           sh cnlplib/scripts/assemble-chunks.sh "${{ inputs.name }}" "build/${{ inputs.name }}" build/chunks/${{ inputs.name }}_*
@@ -324,7 +353,13 @@ jobs:
           [ ! -f "unpacked/${{ inputs.name }}/ARTIFACTS" ] || sh cnlplib/scripts/link-artifacts.sh "unpacked/${{ inputs.name }}"
           # Windows finds a DLL's dependencies on PATH as well: keep only the system's there
           case "$RUNNER_OS" in Windows) P="$(cygpath -u "$SYSTEMROOT")/System32:/usr/bin" ;; *) P=/usr/bin:/bin ;; esac
-          env -i PATH="$P" ./smoke "unpacked/${{ inputs.name }}/${{ format(matrix.variant.lib, inputs.name) }}" "${{ inputs.check-size }}"
+          # in parts of 200 models, one process each: a process keeps every instance it makes
+          lib="unpacked/${{ inputs.name }}/${{ format(matrix.variant.lib, inputs.name) }}"
+          n=$(env -i PATH="$P" ./smoke "$lib" count | tr -d '\r')
+          [ "${n:-0}" -gt 0 ] 2> /dev/null || { echo "smoke: no models counted in $lib"; exit 1; }
+          rc=0
+          for k in $(seq 0 200 $((n - 1))); do env -i PATH="$P" ./smoke "$lib" "${{ inputs.check-size }}" "$k" 200 || rc=1; done
+          exit $rc
       - name: Sources of the GPL and LGPL libraries in the runtime
         # once per release: every variant carries the same runtime
         if: matrix.variant.name == 'cpu'
