@@ -158,7 +158,7 @@ install_artifact() {
 install_julia() {
     _jv="$1"; _jd="$2"
     for _jdir in "${JULIAUP_DEPOT_PATH:-$HOME/.julia}"/juliaup/julia-"$_jv"+*; do
-        if [ -f "$_jdir/lib/libjulia.so.$_jv" ] && [ -d "$_jdir/lib/julia" ]; then
+        if { [ -f "$_jdir/lib/libjulia.so.$_jv" ] || [ -f "$_jdir/lib/libjulia.$_jv.dylib" ]; } && [ -d "$_jdir/lib/julia" ]; then
             # copied, not linked: removing that Julia with juliaup must not break the libraries
             mkdir -p "$ARTDIR"; _js="$(mktemp -d "$ARTDIR/.stage-julia-$_jv.XXXXXX")"
             cp -a "$_jdir/lib/julia" "$_js/julia" && mv "$_js/julia" "$_jd" 2>/dev/null || [ -d "$_jd" ] || die "could not copy Julia $_jv's runtime from $_jdir"
@@ -168,6 +168,7 @@ install_julia() {
     case "$PLAT" in
         linux-x86_64) _jf="julia-$_jv-linux-x86_64.tar.gz"; _jsub="linux/x64" ;;
         linux-aarch64) _jf="julia-$_jv-linux-aarch64.tar.gz"; _jsub="linux/aarch64" ;;
+        macos-aarch64) _jf="julia-$_jv-macaarch64.tar.gz"; _jsub="mac/aarch64" ;;
         *) die "no official Julia download known for $PLAT" ;;
     esac
     _jmm="${_jv%.*}"; _ju="https://julialang-s3.julialang.org/bin/$_jsub/$_jmm/$_jf"

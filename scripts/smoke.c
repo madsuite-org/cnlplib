@@ -3,9 +3,26 @@
  * `cnlp solve` use it. A library that needs anything its bundle lacks fails here.
  *
  *   cc -std=c99 -o smoke smoke.c -ldl && ./smoke path/to/libNAME.so [N]
+ *   (Windows: gcc -std=c99 -o smoke smoke.c, and bin/libNAME.dll)
  */
 #define _GNU_SOURCE
+#include <stdio.h>
+#ifdef _WIN32
+#include <windows.h>
+#define RTLD_NOW 0
+#define RTLD_LOCAL 0
+/* LoadLibraryEx with the DLL's own directory searched for its dependencies, as Julia's
+ * dlopen does for an absolute path */
+static void* dlopen(const char* f, int flags) {
+    (void)flags; char full[MAX_PATH];
+    if (!GetFullPathNameA(f, MAX_PATH, full, NULL)) return NULL;
+    return (void*)LoadLibraryExA(full, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+}
+static void* dlsym(void* h, const char* s) { return (void*)GetProcAddress((HMODULE)h, s); }
+static const char* dlerror(void) { static char b[32]; snprintf(b, sizeof b, "error %lu", GetLastError()); return b; }
+#else
 #include <dlfcn.h>
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
