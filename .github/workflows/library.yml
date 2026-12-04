@@ -20,8 +20,7 @@
 # NAME-linux-x86_64-cuda.tar.gz. `cnlp install` takes the one the machine supports. The host
 # build is also made for each of `platforms` (CPU only) on a GitHub-hosted runner of that
 # platform: NAME-linux-aarch64.tar.gz, NAME-macos-aarch64.tar.gz, NAME-windows-x86_64.tar.gz.
-# A chunked library is built for the Linux platforms only (scripts/assemble-chunks.sh joins
-# ELF libraries).
+# A chunked library is joined on each platform by scripts/assemble-chunks.sh.
 #
 # Every run builds and checks. A push to the default branch (or a manual run on it)
 # replaces the assets of the package's rolling `nightly` release; a `v*` tag (TagBot's, on registration) attaches
@@ -94,7 +93,6 @@ jobs:
           GPU: ${{ inputs.runs-on }}
           CPU: ${{ inputs.cpu-runs-on }}
           PLATFORMS: ${{ inputs.platforms }}
-          CHUNKED: ${{ inputs.chunks != '1' }}
         run: |
           echo "chunks=$(seq 0 $(( ${{ inputs.chunks }} - 1 )) | jq -sc 'map(tostring)')" >> "$GITHUB_OUTPUT"
           # one build per backend: the host build, and the device build if asked for; `lib` is
@@ -104,12 +102,11 @@ jobs:
           [ -z "$DEVICE" ] || v=$(echo "$v" | jq -c --arg d "$DEVICE" --arg gpu "$GPU" \
               '. + [.[0] + {name: $d, device: $d, platform: ("linux-x86_64-" + $d), runs: $gpu}]')
           # the host build on other platforms, on GitHub's runners
-          v=$(echo "$v" | jq -c --argjson p "$PLATFORMS" --arg chunked "$CHUNKED" '. + [
+          v=$(echo "$v" | jq -c --argjson p "$PLATFORMS" '. + [
               {"linux-aarch64": {runs: "[\"ubuntu-24.04-arm\"]", lib: "lib/lib{0}.so", cc: .[0].cc},
                "macos-aarch64": {runs: "[\"macos-latest\"]", lib: "lib/lib{0}.dylib", cc: "cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c"},
                "windows-x86_64": {runs: "[\"windows-latest\"]", lib: "bin/lib{0}.dll", cc: "gcc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c"}}
               | to_entries[] | select(.key as $k | $p | index($k))
-              | select($chunked != "true" or (.key | startswith("linux-")))
               | {name: .key, device: "", platform: .key} + .value]')
           echo "variants=$v" >> "$GITHUB_OUTPUT"
 
@@ -212,7 +209,8 @@ jobs:
       run:
         shell: bash
     strategy:
-      fail-fast: true
+      # a platform's failure leaves the others to finish (nothing is published unless all do)
+      fail-fast: false
       matrix:
         chunk: ${{ fromJSON(needs.plan.outputs.chunks) }}
         variant: ${{ fromJSON(needs.plan.outputs.variants) }}
