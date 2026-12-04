@@ -143,6 +143,13 @@ jobs:
       - uses: julia-actions/setup-julia@v2
         with:
           version: ${{ inputs.julia-version }}
+      # GitHub's Linux arm64 runner has 16 GB and no swap; a large library's compile needs
+      # more, and running out takes the runner down with the job
+      - name: Swap on a GitHub-hosted Linux runner
+        if: runner.environment == 'github-hosted' && runner.os == 'Linux'
+        run: |
+          sudo fallocate -l 16G /swapfile.cnlp && sudo chmod 600 /swapfile.cnlp
+          sudo mkswap /swapfile.cnlp > /dev/null && sudo swapon /swapfile.cnlp && free -h
       - name: Version
         id: version
         run: |
@@ -159,7 +166,10 @@ jobs:
           EXAMODELSCOMPILER_REV: ${{ inputs.examodelscompiler-rev }}
           # Julia's own libstdc++, not a newer one of the build machine, goes into the bundle
           JULIA_PROBE_LIBSTDCXX: "0"
-        run: julia --startup-file=no cnlplib/scripts/build-library.jl package "${{ inputs.name }}" build ${{ matrix.variant.device }}
+        run: |
+          # the machine's memory each minute, in the log, for a build that takes the runner down
+          if [ "$RUNNER_OS" = Linux ]; then (while sleep 60; do echo "mem: $(free -m | awk 'NR>1{printf "%s used %s/%s  ", $1, $3, $2}')"; done) & fi
+          julia --startup-file=no cnlplib/scripts/build-library.jl package "${{ inputs.name }}" build ${{ matrix.variant.device }}
       - name: Check
         env:
           CNLPLIB_REV: ${{ inputs.cnlplib-ref }}
@@ -219,6 +229,11 @@ jobs:
       - uses: julia-actions/setup-julia@v2
         with:
           version: ${{ inputs.julia-version }}
+      - name: Swap on a GitHub-hosted Linux runner
+        if: runner.environment == 'github-hosted' && runner.os == 'Linux'
+        run: |
+          sudo fallocate -l 16G /swapfile.cnlp && sudo chmod 600 /swapfile.cnlp
+          sudo mkswap /swapfile.cnlp > /dev/null && sudo swapon /swapfile.cnlp && free -h
       - name: Build chunk ${{ matrix.chunk }}
         env:
           EXAMODELSCOMPILER_REV: ${{ inputs.examodelscompiler-rev }}
@@ -263,6 +278,13 @@ jobs:
       - uses: julia-actions/setup-julia@v2
         with:
           version: ${{ inputs.julia-version }}
+      # GitHub's Linux arm64 runner has 16 GB and no swap; a large library's compile needs
+      # more, and running out takes the runner down with the job
+      - name: Swap on a GitHub-hosted Linux runner
+        if: runner.environment == 'github-hosted' && runner.os == 'Linux'
+        run: |
+          sudo fallocate -l 16G /swapfile.cnlp && sudo chmod 600 /swapfile.cnlp
+          sudo mkswap /swapfile.cnlp > /dev/null && sudo swapon /swapfile.cnlp && free -h
       - name: Version
         id: version
         run: |
