@@ -168,7 +168,10 @@ jobs:
           JULIA_PROBE_LIBSTDCXX: "0"
         run: |
           # the machine's memory each minute, in the log, for a build that takes the runner down
-          if [ "$RUNNER_OS" = Linux ]; then (while sleep 60; do echo "mem: $(free -m | awk 'NR>1{printf "%s used %s/%s  ", $1, $3, $2}')"; done) & fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            (while sleep 60; do echo "mem: $(free -m | awk 'NR>1{printf "%s used %s/%s  ", $1, $3, $2}')"; done) &
+            trap "kill $! 2> /dev/null" EXIT
+          fi
           julia --startup-file=no cnlplib/scripts/build-library.jl package "${{ inputs.name }}" build ${{ matrix.variant.device }}
       - name: Check
         env:
