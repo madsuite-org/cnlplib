@@ -109,7 +109,7 @@ class Solver:
             path = os.path.join(registry._home(), "solvers", n, "lib", f"libcnlp_{n}{registry._ext()}")
             if not os.path.isfile(path):
                 registry.install(name)
-        flags = os.RTLD_LOCAL | getattr(os, "RTLD_DEEPBIND", 0)
+        flags = getattr(os, "RTLD_LOCAL", 0) | getattr(os, "RTLD_DEEPBIND", 0)
         self._lib = ctypes.CDLL(path, mode=flags)
         ver = self._lib.cnlp_solver_version
         ver.restype = _i64

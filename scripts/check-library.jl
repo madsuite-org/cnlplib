@@ -10,15 +10,19 @@
 # script with CNLP_CHECK_PART=k/P (the k-th, from 0, of P contiguous parts of the model list).
 using Pkg
 Pkg.activate(; temp = true)
-Pkg.add([Pkg.PackageSpec(url = "https://github.com/madsuite-org/cnlplib", subdir = "interfaces/CNLPLib.jl"),
-         Pkg.PackageSpec(name = "NLPModels"), Pkg.PackageSpec(name = "CUDA")]; io = devnull)
-using NLPModels, CUDA, Libdl, CNLPLib
+# the device tier exists only for Linux x86_64 builds; elsewhere CUDA is not loaded at all
+const WITH_CUDA = Sys.islinux() && Sys.ARCH === :x86_64
+Pkg.add([Pkg.PackageSpec(url = "https://github.com/madsuite-org/cnlplib", subdir = "interfaces/CNLPLib.jl",
+                         rev = get(ENV, "CNLPLIB_REV", "main")),
+         Pkg.PackageSpec(name = "NLPModels"), (WITH_CUDA ? [Pkg.PackageSpec(name = "CUDA")] : [])...]; io = devnull)
+using NLPModels, Libdl, CNLPLib
+WITH_CUDA && @eval using CUDA
 
 libpath = ARGS[1]
 n = length(ARGS) >= 2 ? parse(Int, ARGS[2]) : 10
 lib = CNLPLib.load(libpath)
 @assert ccall(Libdl.dlsym(lib.handle, :cnlp_abi_version), Int64, ()) == 2 "not a cnlp 0.2 library"
-gpu = CUDA.functional()
+gpu = WITH_CUDA && CUDA.functional()
 rel(a, b) = maximum(abs, Array(a) .- b; init = 0.0) / max(1.0, maximum(abs, b; init = 0.0))
 failed = String[]
 models = CNLPLib.available_models(lib)

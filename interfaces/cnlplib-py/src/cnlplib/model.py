@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -39,7 +40,7 @@ def _paths():
     if not _PATHS:
         env = os.environ.get("CNLPLIB_PATH", "")
         if env:
-            _PATHS[:] = env.split(":")
+            _PATHS[:] = env.split(os.pathsep)
     return _PATHS
 
 
@@ -55,8 +56,8 @@ def lib(name: str) -> ctypes.CDLL:
             for d in _paths():
                 for cand in (
                     os.path.join(d, fname),
-                    os.path.join(d, name, "lib", fname),
-                    os.path.join(d, "lib", fname),
+                    os.path.join(d, name, _registry._libdir(), fname),
+                    os.path.join(d, _registry._libdir(), fname),
                 ):
                     if os.path.isfile(cand):
                         _LIBS[name] = load(cand)
@@ -68,8 +69,15 @@ def lib(name: str) -> ctypes.CDLL:
 def load(path: str | os.PathLike[str]) -> ctypes.CDLL:
     """dlopen the shared library (RTLD_LOCAL | RTLD_DEEPBIND, so its bundled
     runtime does not leak symbols into, or take them from, the process)."""
-    flags = os.RTLD_LOCAL | getattr(os, "RTLD_DEEPBIND", 0)
-    return ctypes.CDLL(os.fspath(path), mode=flags)
+    flags = getattr(os, "RTLD_LOCAL", 0) | getattr(os, "RTLD_DEEPBIND", 0)
+    path = os.path.abspath(os.fspath(path))
+    if sys.platform == "win32":
+        # a bundled Julia runtime loads its own libraries by name when it starts, and
+        # Windows looks for those on PATH, not next to the runtime
+        d = os.path.dirname(path)
+        if d not in os.environ.get("PATH", "").split(os.pathsep):
+            os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+    return ctypes.CDLL(path, mode=flags)
 
 
 # `@name` is a library name; any other string is a filesystem path, as written.
@@ -92,7 +100,7 @@ def _resolve_path(spec):
         return os.path.abspath(spec)
     if os.path.isdir(spec):
         fname = f"lib{os.path.basename(spec.rstrip('/'))}{_registry._ext()}"
-        for cand in (os.path.join(spec, "lib", fname), os.path.join(spec, fname)):
+        for cand in (os.path.join(spec, _registry._libdir(), fname), os.path.join(spec, fname)):
             if os.path.isfile(cand):
                 return os.path.abspath(cand)
         raise FileNotFoundError(f"no shared library in {spec} (tried lib/{fname} and {fname})")

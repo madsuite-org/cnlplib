@@ -22,9 +22,12 @@ pkgname = Pkg.TOML.parsefile(joinpath(pkgdir_, "Project.toml"))["name"]
 rev = get(ENV, "EXAMODELSCOMPILER_REV", "")
 Pkg.develop(Pkg.PackageSpec(path = abspath(pkgdir_)))   # the checkout as it is, not its last commit
 # 0.4 writes cnlp ABI 0.2 and has the device tier; never fall back to an older one
-specs = [isempty(rev) ? Pkg.PackageSpec(name = "ExaModelsCompiler", version = "0.4") :
-             Pkg.PackageSpec(url = "https://github.com/madsuite-org/ExaModels.jl",
-                             subdir = "ExaModelsCompiler", rev = rev)]
+# (from a revision: ExaModels from the same one, which ExaModelsCompiler's [sources] names by
+# a relative path that Pkg resolves to version 0.0.0 in a git checkout)
+specs = isempty(rev) ? [Pkg.PackageSpec(name = "ExaModelsCompiler", version = "0.4")] :
+        [Pkg.PackageSpec(url = "https://github.com/madsuite-org/ExaModels.jl", rev = rev),
+         Pkg.PackageSpec(url = "https://github.com/madsuite-org/ExaModels.jl",
+                         subdir = "ExaModelsCompiler", rev = rev)]
 device === :cuda && append!(specs, [Pkg.PackageSpec(name = "CUDACore"), Pkg.PackageSpec(name = "GPUCompiler")])
 Pkg.add(specs)
 Pkg.status()

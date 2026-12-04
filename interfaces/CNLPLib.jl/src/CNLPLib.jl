@@ -81,10 +81,14 @@ function set_path!(dirs::AbstractString...)
     return copy(_PATHS)
 end
 
+# where a bundle keeps its shared libraries: lib/, and bin/ on Windows (juliac's layout there,
+# where a DLL's dependencies are found next to it)
+const _LIBDIR = Sys.iswindows() ? "bin" : "lib"
+
 function _paths()
     if isempty(_PATHS)
         env = get(ENV, "CNLPLIB_PATH", "")
-        isempty(env) || append!(_PATHS, split(env, ":"))
+        isempty(env) || append!(_PATHS, split(env, Sys.iswindows() ? ";" : ":"))
     end
     return _PATHS
 end
@@ -103,7 +107,7 @@ function lib(name::AbstractString)
         base = first(split(name, '@'))   # `emp@nightly`: the registry's channel
         fname = "lib" * base * "." * Libdl.dlext
         if base == name
-            for d in _paths(), cand in (joinpath(d, fname), joinpath(d, name, "lib", fname), joinpath(d, "lib", fname))
+            for d in _paths(), cand in (joinpath(d, fname), joinpath(d, name, _LIBDIR, fname), joinpath(d, _LIBDIR, fname))
                 isfile(cand) && return load(cand)
             end
         end
@@ -164,8 +168,11 @@ function load(path::AbstractString)
         "$path is an unbundled juliac library (it links the standard libjulia): build it as a " *
         "bundle (`juliac --bundle`), which carries its own Julia runtime"))
     blas_libs = [l.libname for l in BLAS.get_config().loaded_libs]
-    handle = Libdl.dlopen(String(path), Libdl.RTLD_LOCAL | Libdl.RTLD_DEEPBIND)
-    return CLib(String(path), handle, blas_libs)
+    # absolute: Windows looks for a DLL's dependencies next to it only when it is opened
+    # by an absolute path (and dlopen reads a slash-free relative path as a soname)
+    path = abspath(path)
+    handle = Libdl.dlopen(path, Libdl.RTLD_LOCAL | Libdl.RTLD_DEEPBIND)
+    return CLib(path, handle, blas_libs)
 end
 
 """
@@ -615,10 +622,10 @@ function _resolve_path(spec::AbstractString)
     isfile(spec) && return abspath(spec)
     if isdir(spec)
         fname = "lib" * basename(rstrip(spec, '/')) * "." * Libdl.dlext
-        for cand in (joinpath(spec, "lib", fname), joinpath(spec, fname))
+        for cand in (joinpath(spec, _LIBDIR, fname), joinpath(spec, fname))
             isfile(cand) && return abspath(cand)
         end
-        throw(ArgumentError("no shared library in $spec (tried lib/$fname and $fname)"))
+        throw(ArgumentError("no shared library in $spec (tried $_LIBDIR/$fname and $fname)"))
     end
     throw(ArgumentError("no shared library at $spec"))
 end
@@ -1017,7 +1024,7 @@ _status(s) = get(_STATUS, string(s), "error")
 const _CNLPIO = Ref{Ptr{Cvoid}}(C_NULL)
 function _cnlpio(f::Symbol)
     if _CNLPIO[] == C_NULL
-        path = get(ENV, "CNLPIO_LIB", joinpath(_home(), "lib", "libcnlpio.so"))
+        path = get(ENV, "CNLPIO_LIB", joinpath(_home(), "lib", "libcnlpio." * Libdl.dlext))
         isfile(path) || throw(ArgumentError(
             "the standard solution file needs libcnlpio ($path), installed with the cnlp command: " *
             "curl -fsSL https://cnlplib.madsuite.org/install | sh"))

@@ -3,9 +3,31 @@
  * `cnlp solve` use it. A library that needs anything its bundle lacks fails here.
  *
  *   cc -std=c99 -o smoke smoke.c -ldl && ./smoke path/to/libNAME.so [N]
+ *   (Windows: gcc -std=c99 -o smoke smoke.c, and bin/libNAME.dll)
  */
 #define _GNU_SOURCE
+#include <stdio.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#define RTLD_NOW 0
+#define RTLD_LOCAL 0
+/* LoadLibraryEx with the DLL's own directory searched for its dependencies; and that
+ * directory added to the search path, since the bundled Julia runtime loads its libraries
+ * (libpcre2-8, ...) by name at startup, which Windows looks for next to the program and on
+ * PATH, not next to the runtime */
+static void* dlopen(const char* f, int flags) {
+    (void)flags; char full[MAX_PATH], dir[MAX_PATH]; char* base = NULL;
+    if (!GetFullPathNameA(f, MAX_PATH, full, &base) || !base) return NULL;
+    memcpy(dir, full, (size_t)(base - full)); dir[base - full] = 0;
+    SetDllDirectoryA(dir);
+    return (void*)LoadLibraryExA(full, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+}
+static void* dlsym(void* h, const char* s) { return (void*)GetProcAddress((HMODULE)h, s); }
+static const char* dlerror(void) { static char b[32]; snprintf(b, sizeof b, "error %lu", GetLastError()); return b; }
+#else
 #include <dlfcn.h>
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

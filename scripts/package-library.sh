@@ -41,17 +41,39 @@ else
 fi
 cp "$LIC" "$S/$NAME/LICENSE"
 cp "$HERE/THIRD_PARTY_NOTICES" "$S/$NAME/THIRD_PARTY_NOTICES"
-# the runtime the bundle carries: lib/..._libjulia.so.X.Y.Z
-JULIA=$(ls "$B"/lib/*libjulia.so.*.*.* 2>/dev/null | sed -n 's/.*libjulia\.so\.//p' | head -1)
+# the runtime the bundle carries: lib/..._libjulia.so.X.Y.Z (Linux), lib/..._libjulia.X.Y.Z.dylib
+# (macOS); a Windows bundle keeps its runtime in bin/, under a name with no version
+case "$PLAT" in
+    linux-*) JULIA=$(ls "$B"/lib/*libjulia.so.*.*.* 2>/dev/null | sed -n 's/.*libjulia\.so\.//p' | head -1) ;;
+    macos-*) JULIA=$(ls "$B"/lib/*libjulia.*.*.*.dylib 2>/dev/null | sed -n 's/.*libjulia\.\([0-9]*\.[0-9]*\.[0-9]*\)\.dylib$/\1/p' | head -1) ;;
+    *) JULIA=$(julia --startup-file=no -e 'print(VERSION)') ;;
+esac
+[ -n "$JULIA" ] || { echo "no Julia runtime in $B"; exit 1; }
 printf 'name = %s\nversion = %s\ncnlp_abi = 0.2\njulia = %s\nplatform = %s\ndevice = %s\n' \
     "$NAME" "$VERSION" "$JULIA" "$PLAT" "$DEVICE" > "$S/$NAME/VERSION"
+OUT="$NAME-$PLAT.tar.gz"
+
+# Windows: the runtime stays whole in the library (bin/, next to the library's DLL, is where
+# Windows finds a DLL's dependencies), privatized by ExaModelsCompiler, which renames
+# libjulia*.dll to <salt>julia*.dll: one that still has the standard name is not private
+case "$PLAT" in windows-*)
+    [ ! -e "$S/$NAME/bin/libjulia.dll" ] || { echo "$B/bin/libjulia.dll: the runtime is not privatized"; exit 1; }
+    ls "$S/$NAME/bin/" | grep -Eq '^[a-z]{3}julia\.dll$' || { echo "no privatized runtime in $B/bin"; exit 1; }
+    tar -C "$S" -czf "$OUT" "$NAME"
+    rm -rf "$S"
+    echo "$OUT $(du -h "$OUT" | cut -f1) julia=$JULIA (runtime carried whole)"
+    exit 0 ;;
+esac
+case "$PLAT" in macos-*) SO='dylib' ;; *) SO='so' ;; esac
 
 # the privatizing prefixes: one per runtime in the bundle (a joined chunked library has several)
-SALTS=$(ls "$S/$NAME/lib" | sed -n 's/^\(.*\)_libjulia\.so$/\1/p')
+SALTS=$(ls "$S/$NAME/lib" | sed -n "s/^\(.*\)_libjulia\.$SO\$/\1/p")
 [ -n "$SALTS" ] || { echo "no privatized libjulia in $B/lib"; exit 1; }
 private() { for s in $SALTS; do case "$1" in "${s}"_*) return 0 ;; esac; done; return 1; }
 JL=${JULIA_LIBDIR:-$(julia --startup-file=no -e 'print(abspath(Sys.BINDIR, "..", "lib", "julia"))')}
-V=$(ls "$JL"/../libjulia.so.*.*.* 2>/dev/null | sed -n 's/.*libjulia\.so\.//p' | head -1)
+V=$(julia --startup-file=no -e 'print(VERSION)')
+[ -z "${JULIA_LIBDIR:-}" ] || V=$(ls "$JL"/../libjulia.so.*.*.* "$JL"/../libjulia.*.*.*.dylib 2>/dev/null |
+    sed -n 's/.*libjulia\.so\.//p; s/.*libjulia\.\([0-9]*\.[0-9]*\.[0-9]*\)\.dylib$/\1/p' | head -1)
 [ "$V" = "$JULIA" ] || { echo "$JL is Julia $V, but the bundle carries $JULIA"; exit 1; }
 same() {   # the same file as the official one: a symlink to the same target, or the same bytes
     if [ -L "$1" ]; then [ -L "$2" ] && [ "$(readlink "$1")" = "$(readlink "$2")" ]
@@ -68,8 +90,10 @@ printf 'julia-%s lib/julia\n' "$JULIA" > "$S/$NAME/ARTIFACTS"
 # machines as new as the one that built it. A build machine with a newer system libstdc++ than
 # Julia's own puts that one in the bundle (Julia loads the newer of the two; the builds set
 # JULIA_PROBE_LIBSTDCXX=0 against this), and it needs that machine's glibc.
+# (a Linux library only)
 glibc_max() { objdump -T "$1" 2>/dev/null | grep -o 'GLIBC_2\.[0-9]*' | sort -t. -k2 -n -u | tail -1; }
 limit=""
+case "$PLAT" in linux-*) ;; *) JL=/nonexistent ;; esac
 for f in "$JL"/*.so*; do
     [ -f "$f" ] || continue
     g=$(glibc_max "$f"); [ -n "$g" ] || continue
@@ -77,12 +101,12 @@ for f in "$JL"/*.so*; do
 done
 bad=""
 for f in $(find "$S/$NAME/lib" -type f -name '*.so*'); do
+    [ -n "$limit" ] || break
     g=$(glibc_max "$f"); [ -n "$g" ] || continue
     [ "${g#GLIBC_2.}" -le "${limit#GLIBC_2.}" ] || bad="$bad\n  ${f#"$S/"} needs $g"
 done
 [ -z "$bad" ] || { printf "files need a newer glibc than the official Julia ($limit):$bad\n"; exit 1; }
 
-OUT="$NAME-$PLAT.tar.gz"
 tar -C "$S" -czf "$OUT" "$NAME"
 rm -rf "$S"
 echo "$OUT $(du -h "$OUT" | cut -f1) julia=$JULIA ($n runtime files from the official Julia)"

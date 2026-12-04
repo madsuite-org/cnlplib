@@ -59,11 +59,11 @@ update!(name::AbstractString) = (delete!(_LIBS, String(name)); install(name))
 # installed with that request), else installed now
 function _registry_lib(name)
     n = String(first(split(name, '@')))
-    f = joinpath(_home(), "lib", n, "lib", "lib$n.$(Libdl.dlext)")
+    f = joinpath(_home(), "lib", n, _LIBDIR, "lib$n.$(Libdl.dlext)")
     cur = _installed(n)
     ok = isfile(f) && (n == name || (cur !== nothing && cur[3] == name))
     ok || install(name)
-    isfile(f) || error("the registry asset of `$name` has no lib/lib$n.$(Libdl.dlext)")
+    isfile(f) || error("the registry asset of `$name` has no $_LIBDIR/lib$n.$(Libdl.dlext)")
     return f
 end
 

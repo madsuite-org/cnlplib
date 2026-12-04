@@ -20,7 +20,8 @@ while read -r as t dev; do
     fi
     case "$a" in
         julia-*.*.*) d=$JL
-            [ -f "$d/../libjulia.so.${a#julia-}" ] || { echo "$d is not Julia ${a#julia-}"; exit 1; } ;;
+            [ -f "$d/../libjulia.so.${a#julia-}" ] || [ -f "$d/../libjulia.${a#julia-}.dylib" ] ||
+                { echo "$d is not Julia ${a#julia-}"; exit 1; } ;;
         *) d=$(cd "$P/$a" && pwd) || { echo "$L needs $a, not in $P"; exit 1; } ;;
     esac
     [ -z "$sub" ] || d=$d/$sub
