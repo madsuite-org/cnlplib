@@ -17,7 +17,11 @@
 #
 # Each library is built once per backend: the host (CPU) build, published as
 # NAME-linux-x86_64.tar.gz, and, with `device: cuda`, a build with the CUDA tier as well,
-# NAME-linux-x86_64-cuda.tar.gz. `cnlp install` takes the one the machine supports.
+# NAME-linux-x86_64-cuda.tar.gz. `cnlp install` takes the one the machine supports. The host
+# build is also made for each of `platforms` (CPU only) on a GitHub-hosted runner of that
+# platform: NAME-linux-aarch64.tar.gz, NAME-macos-aarch64.tar.gz, NAME-windows-x86_64.tar.gz.
+# A chunked library is built for the Linux platforms only (scripts/assemble-chunks.sh joins
+# ELF libraries).
 #
 # Every run builds and checks. A push to the default branch (or a manual run on it)
 # replaces the assets of the package's rolling `nightly` release; a `v*` tag (TagBot's, on registration) attaches
@@ -61,6 +65,10 @@ on:
         description: Number of parallel chunk builds joined into one library ("1" for one build)
         default: "1"
         type: string
+      platforms:
+        description: Platforms besides linux-x86_64 to build the host (CPU) library for, as JSON
+        default: '["linux-aarch64", "macos-aarch64", "windows-x86_64"]'
+        type: string
       cnlplib-ref:
         description: The cnlplib revision whose scripts the jobs run (the one this workflow is called at)
         default: main
@@ -85,18 +93,33 @@ jobs:
           DEVICE: ${{ inputs.device }}
           GPU: ${{ inputs.runs-on }}
           CPU: ${{ inputs.cpu-runs-on }}
+          PLATFORMS: ${{ inputs.platforms }}
+          CHUNKED: ${{ inputs.chunks != '1' }}
         run: |
           echo "chunks=$(seq 0 $(( ${{ inputs.chunks }} - 1 )) | jq -sc 'map(tostring)')" >> "$GITHUB_OUTPUT"
-          # one build per backend: the host build, and the device build if asked for
-          v=$(jq -nc --arg cpu "$CPU" '[{name: "cpu", device: "", platform: "linux-x86_64", runs: $cpu}]')
+          # one build per backend: the host build, and the device build if asked for; `lib` is
+          # the library in its bundle, `cc` how a C program that loads it is compiled
+          v=$(jq -nc --arg cpu "$CPU" '[{name: "cpu", device: "", platform: "linux-x86_64", runs: $cpu,
+              lib: "lib/lib{0}.so", cc: "cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c -ldl -lm"}]')
           [ -z "$DEVICE" ] || v=$(echo "$v" | jq -c --arg d "$DEVICE" --arg gpu "$GPU" \
-              '. + [{name: $d, device: $d, platform: ("linux-x86_64-" + $d), runs: $gpu}]')
+              '. + [.[0] + {name: $d, device: $d, platform: ("linux-x86_64-" + $d), runs: $gpu}]')
+          # the host build on other platforms, on GitHub's runners
+          v=$(echo "$v" | jq -c --argjson p "$PLATFORMS" --arg chunked "$CHUNKED" '. + [
+              {"linux-aarch64": {runs: "[\"ubuntu-24.04-arm\"]", lib: "lib/lib{0}.so", cc: .[0].cc},
+               "macos-aarch64": {runs: "[\"macos-latest\"]", lib: "lib/lib{0}.dylib", cc: "cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c"},
+               "windows-x86_64": {runs: "[\"windows-latest\"]", lib: "bin/lib{0}.dll", cc: "gcc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c"}}
+              | to_entries[] | select(.key as $k | $p | index($k))
+              | select($chunked != "true" or (.key | startswith("linux-")))
+              | {name: .key, device: "", platform: .key} + .value]')
           echo "variants=$v" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
     if: inputs.chunks == '1'
     runs-on: ${{ fromJSON(matrix.variant.runs) }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       matrix:
         variant: ${{ fromJSON(needs.plan.outputs.variants) }}
@@ -136,7 +159,9 @@ jobs:
           JULIA_PROBE_LIBSTDCXX: "0"
         run: julia --startup-file=no cnlplib/scripts/build-library.jl package "${{ inputs.name }}" build ${{ matrix.variant.device }}
       - name: Check
-        run: julia --startup-file=no cnlplib/scripts/check-library.jl "build/${{ inputs.name }}/lib/lib${{ inputs.name }}.so" "${{ inputs.check-size }}"
+        env:
+          CNLPLIB_REV: ${{ inputs.cnlplib-ref }}
+        run: julia --startup-file=no cnlplib/scripts/check-library.jl "build/${{ inputs.name }}/${{ format(matrix.variant.lib, inputs.name) }}" "${{ inputs.check-size }}"
       - name: PTX ISA of the device code
         if: matrix.variant.device != ''
         run: sh cnlplib/scripts/check-ptx.sh "build/${{ inputs.name }}" "${{ inputs.max-ptx }}"
@@ -144,11 +169,13 @@ jobs:
         run: cnlplib/scripts/package-library.sh "build/${{ inputs.name }}" "${{ inputs.name }}" "${{ steps.version.outputs.version }}" "${{ matrix.variant.platform }}" package/LICENSE "${{ matrix.variant.device }}"
       - name: Load it in a plain C process
         run: |
-          cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c -ldl -lm
+          ${{ matrix.variant.cc }}
           mkdir unpacked && tar -xzf "${{ inputs.name }}-${{ matrix.variant.platform }}.tar.gz" -C unpacked
           # as installed: the official Julia runtime (setup-julia's) linked in
-          sh cnlplib/scripts/link-artifacts.sh "unpacked/${{ inputs.name }}"
-          env -i PATH=/usr/bin:/bin ./smoke "unpacked/${{ inputs.name }}/lib/lib${{ inputs.name }}.so" "${{ inputs.check-size }}"
+          [ ! -f "unpacked/${{ inputs.name }}/ARTIFACTS" ] || sh cnlplib/scripts/link-artifacts.sh "unpacked/${{ inputs.name }}"
+          # Windows finds a DLL's dependencies on PATH as well: keep only the system's there
+          case "$RUNNER_OS" in Windows) P="$(cygpath -u "$SYSTEMROOT")/System32:/usr/bin" ;; *) P=/usr/bin:/bin ;; esac
+          env -i PATH="$P" ./smoke "unpacked/${{ inputs.name }}/${{ format(matrix.variant.lib, inputs.name) }}" "${{ inputs.check-size }}"
       - name: Sources of the GPL and LGPL libraries in the runtime
         # once per release: every variant carries the same runtime
         if: matrix.variant.name == 'cpu'
@@ -166,6 +193,9 @@ jobs:
     needs: plan
     if: inputs.chunks != '1'
     runs-on: ${{ fromJSON(matrix.variant.runs) }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: true
       matrix:
@@ -207,6 +237,9 @@ jobs:
   assemble:
     needs: [plan, chunk]
     runs-on: ${{ fromJSON(matrix.variant.runs) }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       matrix:
         variant: ${{ fromJSON(needs.plan.outputs.variants) }}
@@ -248,7 +281,9 @@ jobs:
           for t in chunks/chunk-*.tar; do tar -C build/chunks -xf "$t" && rm "$t"; done
           sh cnlplib/scripts/assemble-chunks.sh "${{ inputs.name }}" "build/${{ inputs.name }}" build/chunks/${{ inputs.name }}_*
       - name: Check
-        run: julia --startup-file=no cnlplib/scripts/check-library.jl "build/${{ inputs.name }}/lib/lib${{ inputs.name }}.so" "${{ inputs.check-size }}"
+        env:
+          CNLPLIB_REV: ${{ inputs.cnlplib-ref }}
+        run: julia --startup-file=no cnlplib/scripts/check-library.jl "build/${{ inputs.name }}/${{ format(matrix.variant.lib, inputs.name) }}" "${{ inputs.check-size }}"
       - name: PTX ISA of the device code
         if: matrix.variant.device != ''
         run: sh cnlplib/scripts/check-ptx.sh "build/${{ inputs.name }}" "${{ inputs.max-ptx }}"
@@ -256,11 +291,13 @@ jobs:
         run: cnlplib/scripts/package-library.sh "build/${{ inputs.name }}" "${{ inputs.name }}" "${{ steps.version.outputs.version }}" "${{ matrix.variant.platform }}" package/LICENSE "${{ matrix.variant.device }}"
       - name: Load it in a plain C process
         run: |
-          cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c -ldl -lm
+          ${{ matrix.variant.cc }}
           mkdir unpacked && tar -xzf "${{ inputs.name }}-${{ matrix.variant.platform }}.tar.gz" -C unpacked
           # as installed: the official Julia runtime (setup-julia's) linked in
-          sh cnlplib/scripts/link-artifacts.sh "unpacked/${{ inputs.name }}"
-          env -i PATH=/usr/bin:/bin ./smoke "unpacked/${{ inputs.name }}/lib/lib${{ inputs.name }}.so" "${{ inputs.check-size }}"
+          [ ! -f "unpacked/${{ inputs.name }}/ARTIFACTS" ] || sh cnlplib/scripts/link-artifacts.sh "unpacked/${{ inputs.name }}"
+          # Windows finds a DLL's dependencies on PATH as well: keep only the system's there
+          case "$RUNNER_OS" in Windows) P="$(cygpath -u "$SYSTEMROOT")/System32:/usr/bin" ;; *) P=/usr/bin:/bin ;; esac
+          env -i PATH="$P" ./smoke "unpacked/${{ inputs.name }}/${{ format(matrix.variant.lib, inputs.name) }}" "${{ inputs.check-size }}"
       - name: Sources of the GPL and LGPL libraries in the runtime
         # once per release: every variant carries the same runtime
         if: matrix.variant.name == 'cpu'
