@@ -39,7 +39,9 @@ _IO = []
 
 def _cnlpio():
     if not _IO:
-        path = os.environ.get("CNLPIO_LIB") or os.path.join(registry._home(), "lib", "libcnlpio" + registry._ext())
+        path = os.environ.get("CNLPIO_LIB") or os.path.join(
+            registry._home(), "lib", "libcnlpio" + registry._ext()
+        )
         if not os.path.isfile(path):
             raise RuntimeError(
                 f"the standard solution file needs libcnlpio ({path}), installed with the cnlp "
