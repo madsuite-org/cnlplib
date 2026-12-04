@@ -88,7 +88,7 @@ const _LIBDIR = Sys.iswindows() ? "bin" : "lib"
 function _paths()
     if isempty(_PATHS)
         env = get(ENV, "CNLPLIB_PATH", "")
-        isempty(env) || append!(_PATHS, split(env, ":"))
+        isempty(env) || append!(_PATHS, split(env, Sys.iswindows() ? ";" : ":"))
     end
     return _PATHS
 end
