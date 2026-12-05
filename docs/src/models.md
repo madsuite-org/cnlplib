@@ -121,33 +121,58 @@ Each release of your repository carries the archives and a `SHA256SUMS` listing 
   branch (`cnlp install name@nightly`).
 
 A Julia package whose models are compiled with ExaModelsCompiler can use the reusable
-workflow, which builds, checks, packs and publishes all of this:
+workflows, which build, check, pack and publish all of this. The package keeps two short
+files that only say when to run and point at cnlplib:
 
 ```yaml
 # .github/workflows/Library.yml
 on:
   push: { branches: [main], tags: ["v*"] }
   pull_request:
+  schedule: [{ cron: "0 6 * * *" }]
   workflow_dispatch:
 jobs:
   library:
     uses: madsuite-org/cnlplib/.github/workflows/library.yml@main
-    with: { name: lv }            # also: device, julia-version, runs-on, check-size
+    with: { name: lv }            # also: device, julia-version, runs-on, check-size, chunks
     permissions: { contents: write }
 ```
 
-It calls `ExaModelsCompiler.compile_all(YourPackage; ...)`, so the package implements
-`compile_all` for itself (an extension on ExaModelsCompiler). A package with many models can
-build them in parallel with `chunks: N`: N jobs each compile one part
+```yaml
+# .github/workflows/Tag.yml
+on:
+  push: { branches: [main], paths: [Project.toml] }
+  workflow_dispatch:
+jobs:
+  tag:
+    uses: madsuite-org/cnlplib/.github/workflows/tag.yml@main
+    permissions: { contents: write, actions: write }
+```
+
+What a run of `library.yml` does depends on its event:
+
+| Event | What happens |
+|---|---|
+| a pull request, or a push to a branch | build and check on every platform; nothing is published |
+| the schedule, or a manual run on the default branch | build and replace the `nightly` release; a scheduled run skips a commit the nightly was already built from |
+| a `v*` tag | the version's release, marked latest: the nightly's archives, relabelled with the version, if the nightly was built from the tagged commit; otherwise a build |
+
+`tag.yml` makes the tags: a push to the default branch that changes the `version` in
+`Project.toml` is tagged `v<version>` (a manual run tags the current version), and the
+library workflow is started on the tag. Releasing a version is then raising the version
+and merging. A registered package can instead let TagBot tag (give TagBot an SSH key,
+`ssh: ${{ secrets.DOCUMENTER_KEY }}`, since a tag pushed with the default token starts no
+workflow) and leave out `Tag.yml`.
+
+`library.yml` calls `ExaModelsCompiler.compile_all(YourPackage; ...)`, so the package
+implements `compile_all` for itself (an extension on ExaModelsCompiler). A package with many
+models can build them in parallel with `chunks: N`: N jobs each compile one part
 (`compile_all(...; chunk = (k, N))`, which the package's method accepts), and a last job
 joins them into one bundle, on each platform, whose `lib<name>` lists the models and resolves
 each model's symbols into its part (`scripts/assemble-chunks.sh`; on Windows by forwarding
 each model's exports to its part's DLL). The archive installs and loads as one
 library; each part keeps its own Julia runtime, started when one of its models is first
-used. Version tags come from
-TagBot; give TagBot an SSH key (`ssh: ${{ secrets.DOCUMENTER_KEY }}`), since a tag pushed
-with the default token starts no workflow. Other producers publish the same archives with
-their own workflow.
+used. Other producers publish the same archives with their own workflow.
 
 ## 5. Registering it
 
