@@ -7,6 +7,6 @@ maintainers = ["sshin23"]
 models      = ["Chained_HS46", "Chained_HS47", "Chained_HS48", "Chained_HS49", "Chained_HS50", "Chained_HS51", "Chained_HS52", "Chained_HS53", "augmented_lagrangian", "broyden_banded", "broyden_tridiagonal", "chained_powell", "cragg_levy", "generalized_brown", "modified_brown", "rosenrock", "trigo_tridiagonal", "wood"]
 repo        = "madsuite-org/LuksanVlcekBenchmark.jl"
 nightly     = true
-platforms   = ["linux-x86_64"]
+platforms   = ["linux-x86_64", "linux-aarch64", "macos-aarch64", "windows-x86_64"]
 cnlp_abi    = "0.2"
 device      = ["cuda"]
