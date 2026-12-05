@@ -1,0 +1,59 @@
+# Tag a model package's version when a push raises it, and start that version's library
+# release. Called from the package (a registered package can use TagBot instead):
+#
+#   on:
+#     push: { branches: [main], paths: [Project.toml] }
+#     workflow_dispatch:
+#   jobs:
+#     tag:
+#       uses: madsuite-org/cnlplib/.github/workflows/tag.yml@main
+#       permissions: { contents: write, actions: write }
+#
+# A push whose Project.toml `version` differs from the one before it is tagged `v<version>`;
+# a manual run tags the current version. An existing tag is left alone. A tag pushed with the
+# workflow's own token starts no workflow, so this then starts the library workflow on the
+# tag itself (a manual run, which that token may start), which publishes the version's release.
+name: Tag
+
+on:
+  workflow_call:
+    inputs:
+      library-workflow:
+        description: The package's workflow file that calls library.yml
+        default: Library.yml
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BEFORE: ${{ github.event.before }}
+      WORKFLOW: ${{ inputs.library-workflow }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Tag the version
+        run: |
+          version() { sed -n 's/^version = "\(.*\)"$/\1/p'; }
+          v=$(version < Project.toml)
+          [ -n "$v" ] || { echo "Project.toml has no version"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            old=$(git show "$BEFORE:Project.toml" 2> /dev/null | version || true)
+            [ "$v" != "$old" ] || { echo "version $v unchanged"; exit 0; }
+          fi
+          if git rev-parse -q --verify "refs/tags/v$v" > /dev/null; then
+            echo "v$v is already tagged"; exit 0
+          fi
+          git tag "v$v" "$GITHUB_SHA"
+          git push origin "v$v"
+          gh workflow run "$WORKFLOW" -R "$REPO" --ref "v$v"
+          echo "tagged v$v at $GITHUB_SHA and started $WORKFLOW on it"

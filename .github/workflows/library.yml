@@ -3,6 +3,8 @@
 #   on:
 #     push: { branches: [main], tags: ["v*"] }
 #     pull_request:
+#     schedule: [{ cron: "0 6 * * *" }]
+#     workflow_dispatch:
 #   jobs:
 #     library:
 #       uses: madsuite-org/cnlplib/.github/workflows/library.yml@main
@@ -22,9 +24,16 @@
 # platform: NAME-linux-aarch64.tar.gz, NAME-macos-aarch64.tar.gz, NAME-windows-x86_64.tar.gz.
 # A chunked library is joined on each platform by scripts/assemble-chunks.sh.
 #
-# Every run builds and checks. A push to the default branch (or a manual run on it)
-# replaces the assets of the package's rolling `nightly` release; a `v*` tag (TagBot's, on registration) attaches
-# them to that version's release.
+# What a run does depends on its event:
+#
+# - a pull request, or a push to a branch: build and check, publish nothing;
+# - the schedule, or a manual run on the default branch: build and replace the assets of the
+#   package's rolling `nightly` release. A scheduled run whose commit the nightly was already
+#   built from does nothing;
+# - a `v*` tag (pushed, or a manual run on the tag, which is how tag.yml starts it): the
+#   version's release, marked latest. If the nightly was built from the tagged commit, its
+#   archives are copied into the release with the version written into them; otherwise the
+#   library is built.
 name: Library
 
 on:
@@ -86,7 +95,42 @@ jobs:
     outputs:
       chunks: ${{ steps.plan.outputs.chunks }}
       variants: ${{ steps.plan.outputs.variants }}
+      # check (build only), nightly, version (build and publish), copy (publish the
+      # nightly's archives as the version), skip (nothing to do)
+      mode: ${{ steps.mode.outputs.mode }}
+      build: ${{ steps.mode.outputs.build }}
     steps:
+      - id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          case "$EVENT" in
+            schedule) mode=nightly ;;
+            push | workflow_dispatch)
+              if [ "$GITHUB_REF_TYPE" = tag ]; then mode=version
+              elif [ "$EVENT" = workflow_dispatch ] && [ "$GITHUB_REF_NAME" = "$DEFAULT" ]; then mode=nightly
+              else mode=check; fi ;;
+            *) mode=check ;;
+          esac
+          if [ "$mode" = nightly ] || [ "$mode" = version ]; then
+            # the commit this run is about, and the one the nightly was built from (its notes
+            # name it, written once all its archives are up)
+            sha=$(gh api "repos/$REPO/commits/$GITHUB_SHA" --jq .sha)
+            built=$(gh release view nightly -R "$REPO" --json body --jq .body 2> /dev/null |
+                    sed -n 's/^Built from \([0-9a-f]\{40\}\).*/\1/p' | head -1)
+            echo "commit $sha, nightly built from ${built:-nothing}"
+            if [ "$sha" = "$built" ]; then
+              [ "$mode" = nightly ] && [ "$EVENT" = schedule ] && mode=skip
+              [ "$mode" = version ] && mode=copy
+            fi
+          fi
+          case "$mode" in check | nightly | version) build=true ;; *) build=false ;; esac
+          echo "mode: $mode"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
       - id: plan
         env:
           DEVICE: ${{ inputs.device }}
@@ -112,7 +156,7 @@ jobs:
 
   build:
     needs: plan
-    if: inputs.chunks == '1'
+    if: needs.plan.outputs.build == 'true' && inputs.chunks == '1'
     runs-on: ${{ fromJSON(matrix.variant.runs) }}
     defaults:
       run:
@@ -209,7 +253,7 @@ jobs:
 
   chunk:
     needs: plan
-    if: inputs.chunks != '1'
+    if: needs.plan.outputs.build == 'true' && inputs.chunks != '1'
     runs-on: ${{ fromJSON(matrix.variant.runs) }}
     defaults:
       run:
@@ -374,24 +418,44 @@ jobs:
             ${{ inputs.name }}-sources-gpl.tar
 
   publish:
-    needs: [build, assemble]
+    needs: [plan, build, assemble]
+    # after a build that passed on every variant, or with no build at all for a copy
     if: >-
-      always() && contains(needs.*.result, 'success') && !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled') &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      (github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch)
+      always() && needs.plan.result == 'success' &&
+      ((contains(fromJSON('["nightly", "version"]'), needs.plan.outputs.mode) &&
+        contains(needs.*.result, 'success') && !contains(needs.*.result, 'failure') &&
+        !contains(needs.*.result, 'cancelled')) ||
+       needs.plan.outputs.mode == 'copy')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      NAME: ${{ inputs.name }}
+      MODE: ${{ needs.plan.outputs.mode }}
     steps:
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.mode != 'copy'
         with:
           pattern: ${{ inputs.name }}-library-*
           path: dist
           merge-multiple: true
+      - name: The nightly's archives, relabelled with the version
+        if: needs.plan.outputs.mode == 'copy'
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          gh release download nightly -R "$REPO" -D dist -p '*.tar.gz' -p '*.tar'
+          # each library archive's VERSION says nightly; the runtime artifacts carry none
+          for a in dist/*.tar.gz; do
+            case "$a" in *.artifact.tar.gz) continue ;; esac
+            rm -rf t && mkdir t && tar -xzf "$a" -C t
+            f="t/$NAME/VERSION"
+            grep -qx 'version = nightly' "$f" || { echo "$a: $f does not say version = nightly"; exit 1; }
+            sed -i "s/^version = nightly\$/version = $v/" "$f"
+            tar -C t -czf "$a" "$NAME"
+          done
+          rm -rf t
       - name: Checksums
         run: cd dist && sha256sum -- *.tar.gz > SHA256SUMS && cat SHA256SUMS
       - name: Versioned release
@@ -400,19 +464,23 @@ jobs:
           gh release view "$GITHUB_REF_NAME" -R "$REPO" > /dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" -R "$REPO" --verify-tag --title "$GITHUB_REF_NAME" --notes ""
           gh release upload "$GITHUB_REF_NAME" -R "$REPO" --clobber dist/*.tar.gz dist/*.tar dist/SHA256SUMS
+          # `cnlp install NAME` takes the latest release
+          gh release edit "$GITHUB_REF_NAME" -R "$REPO" --prerelease=false --latest
       - name: Nightly release
         if: github.ref_type != 'tag'
         run: |
           # move the `nightly` tag to this commit, then replace the release's assets
           gh api -X PATCH "repos/$REPO/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true > /dev/null 2>&1 ||
             gh api -X POST "repos/$REPO/git/refs" -f ref=refs/tags/nightly -f sha="$GITHUB_SHA" > /dev/null
-          notes="Built from $GITHUB_SHA on $(date -u +%Y-%m-%d). Install: cnlp install ${{ inputs.name }}@nightly"
           if gh release view nightly -R "$REPO" > /dev/null 2>&1; then
-            gh release edit nightly -R "$REPO" --prerelease --notes "$notes"
+            gh release edit nightly -R "$REPO" --prerelease --latest=false --notes "Being replaced by a build of $GITHUB_SHA."
           else
-            gh release create nightly -R "$REPO" --prerelease --title "Nightly" --notes "$notes"
+            gh release create nightly -R "$REPO" --prerelease --latest=false --title "Nightly" --notes "Being built from $GITHUB_SHA."
           fi
           gh release upload nightly -R "$REPO" --clobber dist/*.tar.gz dist/*.tar dist/SHA256SUMS
           # an artifact this build no longer uses (its name has its content hash) is dropped
           gh release view nightly -R "$REPO" --json assets -q '.assets[].name' | { grep '\.artifact\.tar\.gz$' || true; } |
             while read -r a; do [ -e "dist/$a" ] || gh release delete-asset nightly "$a" -R "$REPO" -y; done
+          # last, once every archive is up: the commit it was built from, which the next run
+          # compares (a scheduled run skips an unchanged commit; a tag of it copies these)
+          gh release edit nightly -R "$REPO" --notes "Built from $GITHUB_SHA on $(date -u +%Y-%m-%d). Install: cnlp install $NAME@nightly"
