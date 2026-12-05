@@ -219,6 +219,6 @@ models      = ["_10foldtr", "_10foldtrls", "_3pk", "a0endndl", "a0enindl", "a0en
                "zecevic3", "zecevic4", "zigzag", "zy2"]
 repo        = "madsuite-org/ExaCUTEst.jl"
 nightly     = true
-platforms   = ["linux-x86_64"]
+platforms   = ["linux-x86_64", "linux-aarch64", "macos-aarch64", "windows-x86_64"]
 cnlp_abi    = "0.2"
 device      = ["cuda"]

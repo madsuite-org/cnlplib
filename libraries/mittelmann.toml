@@ -14,6 +14,6 @@ models      = ["arki0003", "arki0009", "bearing_400", "camshape_6400", "clnlbeam
                "robot_b", "robot_c", "rocket_12800", "steering_12800", "svanberg", "wm_cfy"]
 repo        = "madsuite-org/ExaMittelmann.jl"
 nightly     = true
-platforms   = ["linux-x86_64"]
+platforms   = ["linux-x86_64", "linux-aarch64", "macos-aarch64", "windows-x86_64"]
 cnlp_abi    = "0.2"
 device      = ["cuda"]
