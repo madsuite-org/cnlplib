@@ -2,8 +2,13 @@
  * that can be instantiated from one integer or from nothing: the way C, Python and
  * `cnlp solve` use it. A library that needs anything its bundle lacks fails here.
  *
- *   cc -std=c99 -o smoke smoke.c -ldl && ./smoke path/to/libNAME.so [N]
+ *   cc -std=c99 -o smoke smoke.c -ldl && ./smoke path/to/libNAME.so [N [FIRST COUNT]]
+ *   ./smoke path/to/libNAME.so count     prints the number of models
  *   (Windows: gcc -std=c99 -o smoke smoke.c, and bin/libNAME.dll)
+ *
+ * The ABI has no way to free an instance, so a process holds every instance it makes; FIRST
+ * and COUNT (models FIRST .. FIRST+COUNT-1, from 0) let a large library be checked in parts,
+ * one process each.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -35,16 +40,20 @@ static const char* dlerror(void) { static char b[32]; snprintf(b, sizeof b, "err
 #include <string.h>
 
 int main(int argc, char** argv) {
-    if (argc < 2) { fprintf(stderr, "usage: smoke LIB [N]\n"); return 2; }
-    int64_t size = argc > 2 ? atoll(argv[2]) : 10;
+    if (argc < 2) { fprintf(stderr, "usage: smoke LIB [N [FIRST COUNT]] | smoke LIB count\n"); return 2; }
+    int counting = argc > 2 && !strcmp(argv[2], "count");
+    int64_t size = argc > 2 && !counting ? atoll(argv[2]) : 10;
     void* h = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!h) { fprintf(stderr, "cannot load %s: %s\n", argv[1], dlerror()); return 1; }
     int64_t (*ver)(void) = dlsym(h, "cnlp_abi_version");
     int64_t (*nm)(void) = dlsym(h, "cnlp_nmodels");
     int64_t (*mn)(int64_t, uint8_t*, int64_t) = dlsym(h, "cnlp_model_name");
     if (!ver || ver() != 2 || !nm || !mn) { fprintf(stderr, "not a cnlp 0.2 library with a model list\n"); return 1; }
+    if (counting) { printf("%lld\n", (long long)nm()); return 0; }
+    int64_t first = argc > 3 ? atoll(argv[3]) : 0, last = nm();
+    if (argc > 4 && first + atoll(argv[4]) < last) last = first + atoll(argv[4]);
     int failed = 0, evaluated = 0;
-    for (int64_t k = 0; k < nm(); k++) {
+    for (int64_t k = first; k < last; k++) {
         char p[128], s[256], a[1024];
         int64_t L = mn(k, (uint8_t*)p, sizeof p - 1); p[L > 0 ? L : 0] = 0;
         #define SYM(name) (snprintf(s, sizeof s, "%s_%s", p, name), dlsym(h, s))
