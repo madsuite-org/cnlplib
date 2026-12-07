@@ -270,7 +270,9 @@ The options a cnlp solver receives (`key=value` strings), read from the C arrays
 solver_options(n::Integer, keys::Ptr{Ptr{UInt8}}, vals::Ptr{Ptr{UInt8}}) =
     Pair{String, String}[unsafe_string(unsafe_load(keys, k)) => unsafe_string(unsafe_load(vals, k)) for k in 1:n]
 
-_text128(s::AbstractString) = (b = codeunits(s); ntuple(i -> i < 128 && i <= length(b) ? b[i] : 0x00, 128))
+# NTuple{128, UInt8}: with a literal `128`, ntuple is not inferred to a fixed length, which a
+# library compiled with `juliac --trim=safe` rejects
+_text128(s::AbstractString) = (b = codeunits(s); ntuple(i -> i < 128 && i <= length(b) ? b[i] : 0x00, Val(128)))
 
 """
     set_result!(result::Ptr{CNLPResult}, m::ProblemModel, x, y, zl, zu, objective, status,
