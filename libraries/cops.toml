@@ -7,6 +7,6 @@ maintainers = ["sshin23"]
 models      = ["bearing", "camshape", "catmix", "chain", "channel", "elec", "gasoil", "glider", "marine", "methanol", "minsurf", "pinene", "polygon", "robot", "rocket", "steering", "torsion", "dirichlet_10", "dirichlet_20", "dirichlet_40", "henon_10", "henon_20", "henon_40", "lane_emden_10", "lane_emden_20", "lane_emden_40", "tetra_duct15", "tetra_duct20", "tetra_foam5", "tetra_gear", "tetra_hook", "triangle_deer", "triangle_pacman", "triangle_turtle"]
 repo        = "madsuite-org/COPSBenchmark.jl"
 nightly     = true
-platforms   = ["linux-x86_64"]
+platforms   = ["linux-x86_64", "linux-aarch64", "macos-aarch64", "windows-x86_64"]
 cnlp_abi    = "0.2"
 device      = ["cuda"]
