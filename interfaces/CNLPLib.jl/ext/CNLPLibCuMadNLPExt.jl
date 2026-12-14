@@ -1,10 +1,10 @@
 """
-Precompiles a cuMadNLP solve of a `CNLPModel{CuVector}` (see src/precompile.jl), on a machine
+Precompiles a CuMadNLP solve of a `CNLPModel{CuVector}` (see src/precompile.jl), on a machine
 whose GPU works at precompile time; elsewhere it compiles nothing.
 """
-module CNLPLibcuMadNLPExt
+module CNLPLibCuMadNLPExt
 
-using CNLPLib, cuMadNLP, CUDACore
+using CNLPLib, CuMadNLP, CUDACore
 using PrecompileTools: @setup_workload, @compile_workload
 
 @setup_workload begin
@@ -12,7 +12,7 @@ using PrecompileTools: @setup_workload, @compile_workload
     if cx !== nothing && CUDACore.functional()
         @compile_workload begin
             for fixed in (false, true)
-                cuMadNLP.madnlp(cx._toy_device_model(; fixed); print_level = cuMadNLP.MadCore.ERROR)
+                CuMadNLP.madnlp(cx._toy_device_model(; fixed); print_level = CuMadNLP.MadCore.ERROR)
             end
         end
     end
