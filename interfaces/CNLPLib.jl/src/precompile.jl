@@ -1,7 +1,7 @@
 # Precompilation. A model from a library evaluates through C callbacks; a toy model whose
 # callbacks are Julia functions (`@cfunction`) runs the same code with no library and no C
 # compiler, so the workloads here and in the solver extensions (MadNLP, NLPModelsIpopt,
-# cuMadNLP) compile what a first load, evaluation and solve would.
+# CuMadNLP) compile what a first load, evaluation and solve would.
 #
 #   min (x1 - 1)^2 + (x2 - 2)^2   s.t.   x1 + x2 = 1,   0 <= x <= 5
 #

@@ -50,7 +50,7 @@ function CNLPLib._device_model(::CUDABackend, m::CNLPModel{Vector{Float64}})
     )
 end
 
-# ── the precompilation model on the device (src/precompile.jl), for CNLPLibcuMadNLPExt ──
+# ── the precompilation model on the device (src/precompile.jl), for CNLPLibCuMadNLPExt ──
 # Its callbacks take device pointers, as a library's device tier does; the toy copies to the
 # host and back, which is all precompilation needs.
 _dw(p, n) = unsafe_wrap(CuArray, reinterpret(CUDACore.CuPtr{Float64}, UInt(p)), n)
