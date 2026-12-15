@@ -18,8 +18,10 @@ res = madnlp(m)
 
 A library carrying its own Julia runtime re-forwards the process's libblastrampoline on
 its first call, clearing the host's BLAS. [`load`](@ref) snapshots the host's BLAS
-configuration and [`CNLPModel`](@ref) restores it after the first call;
-[`CNLPLib.restore_blas!`](@ref) does so again at any time.
+configuration, starts the library's runtime and restores the snapshot before returning;
+[`CNLPModel`](@ref) restores it again after its first call (for a library without the
+library-level entry point that `load` calls), and [`CNLPLib.restore_blas!`](@ref) does
+so at any time.
 """
 module CNLPLib
 
@@ -167,12 +169,28 @@ function load(path::AbstractString)
     _unbundled(path) && throw(ArgumentError(
         "$path is an unbundled juliac library (it links the standard libjulia): build it as a " *
         "bundle (`juliac --bundle`), which carries its own Julia runtime"))
-    blas_libs = [l.libname for l in BLAS.get_config().loaded_libs]
+    blas_libs = blas_state()
     # absolute: Windows looks for a DLL's dependencies next to it only when it is opened
     # by an absolute path (and dlopen reads a slash-free relative path as a soname)
     path = abspath(path)
     handle = Libdl.dlopen(path, Libdl.RTLD_LOCAL | Libdl.RTLD_DEEPBIND)
-    return CLib(path, handle, blas_libs)
+    lib = CLib(path, handle, blas_libs)
+    # Start the library's runtime here, so that its re-forwarding of the shared
+    # libblastrampoline happens inside `load` and is undone before `load` returns.
+    # Left to the caller's first call, it is undone only if that call is a
+    # `CNLPModel`: a library driven by plain `ccall`s left the host without its
+    # BLAS, and the next `load` then took that state as the host's.
+    _start_runtime(lib)
+    return restore_blas!(lib)
+end
+
+# Every library-level entry point of a compiled library starts its runtime;
+# `cnlp_nmodels` is the one that takes no arguments. A library without it starts
+# on its first model call, which `CNLPModel` follows with `restore_blas!`.
+function _start_runtime(lib::CLib)
+    n = Libdl.dlsym(lib.handle, :cnlp_nmodels; throw_error = false)
+    n === nothing || ccall(n, Int64, ())
+    return nothing
 end
 
 """

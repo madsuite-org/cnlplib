@@ -144,3 +144,16 @@ end
         @test CNLPLib.serve((m, o) -> nothing, () -> nothing, 1, pointer(kp), pointer(vp), rp; options = o -> error("bad")) == 1
     end
 end
+
+@testset "a library's first call cannot leave the host's BLAS changed after load" begin
+    lazy = joinpath(mktempdir(), "liblazyrt.so")
+    run(`$cc -shared -fPIC -O2 -o $lazy $(joinpath(@__DIR__, "fixtures", "lazyrt.c")) -ldl`)
+    before = CNLPLib.blas_state()
+    @test length(before) >= 2   # an LP64 library (MadNLP's MUMPS) beside Julia's ILP64 one
+    l = CNLPLib.load(lazy)
+    # the stand-in runtime started inside `load`, dropping all but the first library …
+    @test ccall(CNLPLib.Libdl.dlsym(l.handle, :lazyrt_clobbers), Int64, ()) == 1
+    # … and `load` restored them before returning
+    @test CNLPLib.blas_state() == before
+    @test l.blas_libs == before
+end
