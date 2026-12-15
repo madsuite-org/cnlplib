@@ -14,7 +14,7 @@ that implement it, and the `cnlp` command that installs and solves them.
 curl -fsSL https://cnlplib.madsuite.org/install | sh    # installs the cnlp command
 cnlp list                                              # available and installed libraries
 cnlp install lv                                        # a model library
-cnlp solve @lv:wood 10000 -o sol.h5                    # solve one of its models
+cnlp solve @lv:lv20_chained_wood 10000 -o sol.h5                    # solve one of its models
 ```
 
 Documentation: **[cnlplib.madsuite.org](https://cnlplib.madsuite.org)**: the ABI, the

@@ -57,9 +57,9 @@ The links point to where you unpacked the artifacts, so keep those directories.
 - **C**: `dlopen` `lib/lib<name>.so` (a model library, [cnlp.h](../../cnlp.h)) or
   `lib/libcnlp_<name>.so` (a solver, [cnlp_solver.h](../../cnlp_solver.h)); the bundle
   finds its own libraries through `$ORIGIN`.
-- **Julia**: `CNLPModel("/path/to/lv", :wood, 1000)` (the bundle directory or its library file), see
+- **Julia**: `CNLPModel("/path/to/lv", :lv20_chained_wood, 1000)` (the bundle directory or its library file), see
   [Julia](julia.md).
-- **Python**: `cnlplib.CModel("/path/to/lv", "wood", 1000)`, see [Python](python.md).
+- **Python**: `cnlplib.CModel("/path/to/lv", "lv20_chained_wood", 1000)`, see [Python](python.md).
 - **HSL** (madnlp): the solver option `hsl_library=DIR`, or `JULIA_HSL_LIBRARY_PATH`,
   pointing at your own HSL's `lib` directory. See "Your own HSL" in [the cnlp command](cli.md).
 

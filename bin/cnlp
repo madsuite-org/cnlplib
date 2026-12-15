@@ -6,7 +6,8 @@
 #   cnlp install [--device D] NAME...  install or update libraries ($CNLPLIB_HOME/lib/NAME), solvers
 #                             ($CNLPLIB_HOME/solvers/NAME) or data sets
 #                             ($CNLPLIB_HOME/data/NAME); a library brings
-#                             the data sets it needs. NAME is the latest release,
+#                             the data sets it needs. NAME is the latest release (the
+#                             nightly build while the library has no versioned release),
 #                             NAME@nightly the rolling build of the default branch,
 #                             NAME@1.2.3 that version
 #   cnlp up                 update everything installed (a pinned version stays)
@@ -128,8 +129,30 @@ list_table() {  # kind platform-prefix (empty: platform-independent) installed-f
         }' "$INDEX"
 }
 
+# Drop from the index the `latest` rows of this platform whose release does not carry the
+# asset (a library with no versioned release yet), so that `cnlp list` shows the releases
+# that can be installed. One request per release, all at once.
+prune_index() {
+    _pd="$(mktemp -d "${TMPDIR:-/tmp}/cnlplib-sums.XXXXXX")"
+    awk -F'\t' -v p="$PLAT" '$2 == "latest" && $5 == "-" && index($3, p) == 1 { u = $4; sub(/\/[^\/]*$/, "", u); print u }' "$INDEX" | sort -u > "$_pd/dirs"
+    _pi=0
+    while IFS= read -r _pu; do
+        _pi=$((_pi + 1))
+        { curl -fsSL "$_pu/SHA256SUMS" 2>/dev/null | awk -v u="$_pu" '{ f = $2; sub(/^\*/, "", f); print u "/" f }' > "$_pd/$_pi.sums" || true; } &
+    done < "$_pd/dirs"
+    wait
+    cat "$_pd"/*.sums > "$_pd/have" 2>/dev/null || true
+    awk -F'\t' -v p="$PLAT" -v have="$_pd/have" '
+        BEGIN { while ((getline l < have) > 0) ok[l] = 1 }
+        $2 == "latest" && $5 == "-" && index($3, p) == 1 && !($4 in ok) { next }
+        { print }' "$INDEX" > "$_pd/index"
+    cat "$_pd/index" > "$INDEX"
+    rm -rf "$_pd"
+}
+
 cmd_list() {
     fetch_index
+    prune_index
     inst="$(mktemp "${TMPDIR:-/tmp}/cnlplib-inst.XXXXXX")"; installed_list > "$inst"
     echo "Libraries for $PLAT:"; list_table lib "$PLAT" "$inst"
     echo "Solvers:"; list_table solver "$PLAT" "$inst"
@@ -219,6 +242,32 @@ link_artifacts() {
     done
 }
 
+# The first build of KEY (a name, or name@nightly), best first, that its release actually
+# carries (a library released before its device build was published has only the host build):
+# sets url, ver, want (its sha256; empty when no release carries a build), kind and build.
+# SEL is the release asked for: empty, latest, nightly, or a version.
+pick_build() {
+    _pk="$1"; _ps="$2"
+    cands="$(mktemp "${TMPDIR:-/tmp}/cnlplib-cands.XXXXXX")"; lookup_all "$_pk" > "$cands"
+    want=""
+    while IFS= read -r line; do
+        ver="$(printf '%s' "$line" | cut -f2)"; url="$(printf '%s' "$line" | cut -f4)"; want="$(printf '%s' "$line" | cut -f5)"
+        kind="$(printf '%s' "$line" | cut -f7)"; tmpl="$(printf '%s' "$line" | cut -f9)"
+        build="$(printf '%s' "$line" | cut -f3)"
+        case "$_ps" in
+            ""|latest|nightly) ;;
+            *)  [ -n "$tmpl" ] && [ "$tmpl" != "-" ] || { want=""; continue; }
+                url="$(printf '%s' "$tmpl" | sed "s/{version}/$_ps/g")"; ver="$_ps"; want="-" ;;
+        esac
+        if [ "$want" = "-" ]; then
+            # published with the asset: the SHA256SUMS of the same release
+            want="$(curl -fsSL "${url%/*}/SHA256SUMS" 2>/dev/null | awk -v f="${url##*/}" '$2 == f || $2 == "*" f { print $1 }')"
+        fi
+        [ -n "$want" ] && break
+    done < "$cands"
+    rm -f "$cands"
+}
+
 install_one() {
     req="$1"; n="${req%%@*}"; sel=""
     case "$req" in *@*) sel="${req#*@}" ;; esac
@@ -234,26 +283,12 @@ install_one() {
     case "$req" in *@*) sel="${req#*@}" ;; esac
     case "$sel" in ""|latest) line="$(lookup "$n")" ;; nightly) line="$(lookup "$n@nightly")" ;; *) line="$(lookup "$n")" ;; esac
     key="$n"; [ "$sel" = nightly ] && key="$n@nightly"
-    # the first build, best first, that the release actually carries (a library released before
-    # its device build was published has only the host build)
-    cands="$(mktemp "${TMPDIR:-/tmp}/cnlplib-cands.XXXXXX")"; lookup_all "$key" > "$cands"
-    want=""
-    while IFS= read -r line; do
-        ver="$(printf '%s' "$line" | cut -f2)"; url="$(printf '%s' "$line" | cut -f4)"; want="$(printf '%s' "$line" | cut -f5)"
-        kind="$(printf '%s' "$line" | cut -f7)"; tmpl="$(printf '%s' "$line" | cut -f9)"
-        build="$(printf '%s' "$line" | cut -f3)"
-        case "$sel" in
-            ""|latest|nightly) ;;
-            *)  [ -n "$tmpl" ] && [ "$tmpl" != "-" ] || { want=""; continue; }
-                url="$(printf '%s' "$tmpl" | sed "s/{version}/$sel/g")"; ver="$sel"; want="-" ;;
-        esac
-        if [ "$want" = "-" ]; then
-            # published with the asset: the SHA256SUMS of the same release
-            want="$(curl -fsSL "${url%/*}/SHA256SUMS" 2>/dev/null | awk -v f="${url##*/}" '$2 == f || $2 == "*" f { print $1 }')"
-        fi
-        [ -n "$want" ] && break
-    done < "$cands"
-    rm -f "$cands"
+    pick_build "$key" "$sel"
+    if [ -z "$want" ] && [ -z "$sel" ]; then
+        # no versioned release carries it yet: the nightly build, if there is one
+        pick_build "$n@nightly" nightly
+        [ -z "$want" ] || echo "$n has no versioned release yet: installing $n@nightly"
+    fi
     [ -n "$want" ] || die "no released build of '$req' for $PLAT (is it released? see: cnlp list)"
     dest="$LIBDIR"; [ "$kind" = data ] && dest="$DATADIR"; [ "$kind" = solver ] && dest="$SOLVERDIR"
     cur="$(installed "$n")"

@@ -10,7 +10,7 @@ cnlp install lv                                        # the latest release, int
 cnlp install lv@nightly                                # or the latest build of the default branch
 cnlp up                                                # update everything installed
 cnlp install ipopt                                     # a solver
-cnlp solve @lv:wood 10000 -o sol.h5                    # solve a model with it
+cnlp solve @lv:lv20_chained_wood 10000 -o sol.h5                    # solve a model with it
 ```
 
 Installed libraries are found by name by every cnlp consumer, because the installer puts
@@ -18,7 +18,7 @@ Installed libraries are found by name by every cnlp consumer, because the instal
 
 ```julia
 using CNLPLib
-m = CNLPModel("@lv", :wood, 100_000)
+m = CNLPModel("@lv", :lv20_chained_wood, 100_000)
 ```
 
 ## The ABI

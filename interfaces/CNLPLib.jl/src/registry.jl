@@ -34,7 +34,7 @@ end
 Install registry library, solver or data set `name` (`"lv"`, `"emp@nightly"`, `"lv@1.2.0"`)
 with `cnlp install name`, into `\$CNLPLIB_HOME` (default `~/.cnlplib`), and return its
 directory. [`lib`](@ref) calls this for a name it finds nowhere else, so
-`CNLPModel("@lv", :wood, 1000)` works on first use.
+`CNLPModel("@lv", :lv20_chained_wood, 1000)` works on first use.
 """
 function install(name::AbstractString)
     # cnlp says what went wrong on stderr; here, that it did

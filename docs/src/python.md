@@ -13,7 +13,7 @@ hand it to any solver that takes NLP callbacks (`scipy.optimize`).
 ```python
 import cnlplib
 
-m = cnlplib.CModel("@lv", "wood", 10000)  # the registry's lv library, model wood
+m = cnlplib.CModel("@lv", "lv20_chained_wood", 10000)  # the registry's lv library, model lv20_chained_wood
 m = cnlplib.CModel("@emp", "acp", "pglib_opf_case118_ieee")  # a data-set file, by name
 m = cnlplib.CModel("/path/to/libmymodel.so", 1000)  # a path: library file or bundle dir
 r = cnlplib.solve(m, solver="madnlp")  # r.solution, r.objective
@@ -32,7 +32,7 @@ command, Julia and Python. `name@nightly` is the nightly build; `cnlplib.update(
 fetches a newer release. `cnlplib.load(path)` bypasses the lookup.
 
 A library may carry several models, each under its own symbol prefix: a leading string
-argument selects one (`"wood"` binds `wood_new`, `wood_obj`, ...); without it the prefix
+argument selects one (`"lv20_chained_wood"` binds `lv20_chained_wood_new`, `lv20_chained_wood_obj`, ...); without it the prefix
 defaults to the library name, and `prefix=` overrides. The remaining arguments
 instantiate the model, one per field of its schema, in the library's order, each checked
 against the kind and type the schema declares; a table is a dict of equal-length columns:
@@ -46,7 +46,7 @@ m = cnlplib.CModel(
 )
 ```
 
-`available_models(lib)`, `argtype(lib, "wood")` and `schema(lib, "wood")` say what a
+`available_models(lib)`, `argtype(lib, "lv20_chained_wood")` and `schema(lib, "lv20_chained_wood")` say what a
 library carries and what each model takes. `m.variables`, `m.constraints` and
 `m.parameters` are the model's named blocks, read-only mappings of name to `BlockRef`, for
 `solution(x, m.variables["pg"])`, `multipliers`, `multipliers_lower` and

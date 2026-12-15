@@ -36,12 +36,22 @@ tar -C "$W/g" -czf "$R/cnlptest/$G.artifact.tar.gz" "$G"
 printf '%s/part lib/gpu cuda\n' "$G" > "$W/b/cnlptest/ARTIFACTS"
 tar -C "$W/b" -czf "$R/cnlptest/cnlptest-$PLAT.tar.gz" cnlptest
 (cd "$R/cnlptest" && sha256sum -- *.tar.gz > SHA256SUMS)
+# the same library under another name, released as a nightly build only
+mkdir -p "$W/n/cnlpnight/lib" "$R/cnlpnight"
+cp "$W/b/cnlptest/lib/libcnlpdep.so.1" "$W/n/cnlpnight/lib/"
+cp "$W/b/cnlptest/lib/libcnlptest.so" "$W/n/cnlpnight/lib/libcnlpnight.so"
+printf 'name = cnlpnight\nversion = nightly\ncnlp_abi = 0.2\n' > "$W/n/cnlpnight/VERSION"
+tar -C "$W/n" -czf "$R/cnlpnight/cnlpnight-$PLAT.tar.gz" cnlpnight
+(cd "$R/cnlpnight" && sha256sum -- *.tar.gz > SHA256SUMS)
 mkdir -p "$W/d/cases"; printf '5 2.0\n' > "$W/d/cases/case_small.txt"
 tar -C "$W/d" -czf "$R/data/cnlptestdata.tar.gz" cases
 cp "$ROOT/bin/cnlp" "$R/cnlp"
 T=$(printf '\t')
 {
     echo "cnlptest${T}latest${T}$PLAT${T}file://$R/cnlptest/cnlptest-$PLAT.tar.gz${T}-${T}test models${T}lib${T}cnlptestdata${T}-${T}cpu"
+    # a library with a nightly build and no versioned release: its `latest` release has no asset
+    echo "cnlpnight${T}latest${T}$PLAT${T}file://$R/norelease/cnlpnight-$PLAT.tar.gz${T}-${T}nightly-only models${T}lib${T}${T}-${T}cpu"
+    echo "cnlpnight@nightly${T}nightly${T}$PLAT${T}file://$R/cnlpnight/cnlpnight-$PLAT.tar.gz${T}-${T}nightly-only models${T}lib${T}${T}-${T}cpu"
     echo "ipopt${T}nightly${T}$PLAT${T}file://$R/cnlplib/ipopt-$PLAT.tar.gz${T}-${T}Ipopt${T}solver${T}${T}-${T}cpu"
     echo "cnlptestdata${T}1${T}any${T}file://$R/data/cnlptestdata.tar.gz${T}$(sha "$R/data/cnlptestdata.tar.gz")${T}test data${T}data${T}${T}-${T}-"
 } > "$R/index.tsv"
@@ -67,6 +77,14 @@ cnlp install --device cuda cnlptest 2>&1 | grep -q 'up to date' && ok "a second 
 cnlp list | grep -q 'cpu' && ok "cnlp list shows backends" || bad "cnlp list shows backends"
 [ "$(cnlp list | grep -c '^  cnlptest ')" = 1 ] && cnlp list | grep '^  cnlptest ' | grep -q 'latest' && ok "cnlp list has one row per library, with what is installed" || bad "cnlp list rows: $(cnlp list)"
 cnlp install cnlptest 2>&1 | grep -q 'up to date' && ok "a second install is a no-op" || bad "a second install is a no-op"
+# a library with no versioned release
+cnlp list | grep '^  cnlpnight ' | grep -q 'nightly' && ! cnlp list | grep '^  cnlpnight ' | grep -q 'latest' \
+    && ok "cnlp list leaves out a release that carries no build" || bad "cnlp list of a nightly-only library: $(cnlp list)"
+cnlp install cnlpnight > "$W/n.log" 2>&1 && grep -q 'no versioned release yet: installing cnlpnight@nightly' "$W/n.log" \
+    && [ -f "$CNLPLIB_HOME/lib/cnlpnight/lib/libcnlpnight.so" ] \
+    && ok "cnlp install falls back to the nightly build of a library with no versioned release" || bad "cnlp install of a nightly-only library: $(cat "$W/n.log")"
+cnlp install cnlpnight@latest > "$W/n2.log" 2>&1 || true; grep -q "no released build of 'cnlpnight@latest'" "$W/n2.log" \
+    && ok "cnlp install NAME@latest does not fall back" || bad "cnlp install NAME@latest: $(cat "$W/n2.log")"
 L=$CNLPLIB_HOME/lib/cnlptest/lib
 P=$(grep -aoE 'c[0-9a-z]{2}cnlpdep\.so\.1' "$L/libcnlptest.so" | head -n 1)   # the name it asks for
 [ -n "$P" ] && [ -L "$L/$P" ] && grep -q "$P" "$L/libcnlptest.so" && ! grep -q 'libcnlpdep.so.1' "$L/libcnlptest.so" \
