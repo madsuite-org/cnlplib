@@ -30,7 +30,8 @@ cnlp remove lv                # remove it
 cnlp path                     # the library directory
 ```
 
-`cnlp list` shows one row per library, solver and data set: its releases, its backends (`cpu`, `cuda`, ...), what is installed (with the device of an installed library), and its description.
+`cnlp list` shows one row per library, solver and data set: the releases that can be installed, its backends (`cpu`, `cuda`, ...), what is installed (with the device of an installed library), and its description.
+A library that has no versioned release yet lists only `nightly`, and `cnlp install NAME` then installs its nightly build and says so; `cnlp up` moves it to the first versioned release when there is one.
 A library is published per backend; `cnlp install` takes the CUDA build when `nvidia-smi`
 lists a GPU and the host (CPU) build otherwise, and falls back to the host build when a
 release has no device build. `--device cpu|cuda` (or `CNLPLIB_DEVICE`) chooses instead.
@@ -67,13 +68,13 @@ have, lists its models and the instance arguments each takes:
 $ cnlp solve @lv
 cnlp solve: @lv has several models; give one as LIB:MODEL
 models:
-  @lv:Chained_HS46  int|size
+  @lv:lv18_ascher_russel_bvp  int|size
   ...
-  @lv:wood  int|size
+  @lv:lv25_wright_holt  int|size
 ```
 
 ```sh
-cnlp solve @lv:wood 10000
+cnlp solve @lv:lv20_chained_wood 10000
 cnlp solve ./build/mymodels/lib/libmymodels.so:acp pglib_opf_case118_ieee
 ```
 
@@ -83,7 +84,7 @@ cnlp solve ./build/mymodels/lib/libmymodels.so:acp pglib_opf_case118_ieee
 | the model takes | write | example |
 |---|---|---|
 | nothing (a fixed model) | nothing | `cnlp solve @cutest:ROSENBR` |
-| one integer | the integer | `cnlp solve @lv:wood 10000` |
+| one integer | the integer | `cnlp solve @lv:lv20_chained_wood 10000` |
 | a file | a path, or the name of a file in an installed data set | `cnlp solve @emp:acp pglib_opf_case118_ieee` |
 | a file in another format the model reads | `reader:path` | `cnlp solve @emp:acp psse:grid.raw` |
 | several values (the builder) | one value per field, in order | `cnlp solve @cops:bearing 50 50` |
@@ -147,7 +148,7 @@ for Ipopt. A solver refuses an option it does not know, by name.
 nothing needs rebuilding.
 
 ```sh
-cnlp solve @lv:wood 100000 linear_solver=ma27 hsllib=/path/to/libhsl.so
+cnlp solve @lv:lv20_chained_wood 100000 linear_solver=ma27 hsllib=/path/to/libhsl.so
 ```
 
 HSL is licensed separately: Coin-HSL from STFC (https://licences.stfc.ac.uk/product/coin-hsl,
@@ -165,7 +166,7 @@ what follows `cnlp solve` for one instance; `#` starts a comment.
 
 ```
 # runs.txt
-@lv:wood 10000
+@lv:lv20_chained_wood 10000
 @cops:glider 400
 @emp:acp pglib_opf_case118_ieee -o case118.m
 ```
@@ -191,7 +192,7 @@ them through `cnlp hsl add`:
 
 ```sh
 cnlp hsl add ~/Downloads/HSL_jll.jl.v2025.7.21.tar.gz     # or its directory, or a dir with libhsl
-cnlp solve @lv:wood 1000 --solver madnlp linear_solver=Ma57Solver
+cnlp solve @lv:lv20_chained_wood 1000 --solver madnlp linear_solver=Ma57Solver
 cnlp hsl                                                  # where it is
 cnlp hsl remove
 ```
@@ -239,6 +240,6 @@ hsl = "/opt/hsl/lib"
 The same libraries work without `cnlp solve`:
 
 - Julia: [CNLPLib.jl](julia.md),
-  `CNLPModel("@lv", :wood, 10000)`, solved with any NLPModels solver;
+  `CNLPModel("@lv", :lv20_chained_wood, 10000)`, solved with any NLPModels solver;
 - Python: [cnlplib](python.md) (`import cnlplib`);
 - C: link the library and declare its symbols with `cnlp.h` (see [example/solve.c](../../example/solve.c)).
