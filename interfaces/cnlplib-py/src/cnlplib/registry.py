@@ -59,7 +59,7 @@ def install(name: str) -> str:
     """Install registry library, solver or data set `name` ("lv", "emp@nightly", "lv@1.2.0")
     with `cnlp install name`, into $CNLPLIB_HOME (default ~/.cnlplib), and return its
     directory. `lib` calls this for a name it finds nowhere else, so
-    `CModel("@lv", "wood", 1000)` works on first use."""
+    `CModel("@lv", "lv20_chained_wood", 1000)` works on first use."""
     # cnlp says what went wrong on stderr; here, that it did
     if subprocess.run([_cnlp(), "install", name], check=False).returncode != 0:
         raise RuntimeError(f"`cnlp install {name}` failed")

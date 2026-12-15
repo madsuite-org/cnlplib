@@ -83,4 +83,4 @@ $end"
     done
     echo "For this terminal:  export PATH=\"$PREFIX/bin:\$PATH\" CNLPLIB_PATH=\"$PREFIX/lib\${CNLPLIB_PATH:+:\$CNLPLIB_PATH}\""
 fi
-echo "Next:  cnlp list;  cnlp install ipopt lv;  cnlp solve @lv:wood 1000"
+echo "Next:  cnlp list;  cnlp install ipopt lv;  cnlp solve @lv:lv20_chained_wood 1000"

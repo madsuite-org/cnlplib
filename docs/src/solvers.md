@@ -99,7 +99,7 @@ multipliers in the cnlp sign convention:
 python3 conformance/check_solver.py ./libcnlp_mysolver.so      # needs h5py and cnlp-solve
 ```
 
-Then try real models: `cnlp solve @lv:wood 10000 --solver ./libcnlp_mysolver.so`.
+Then try real models: `cnlp solve @lv:lv20_chained_wood 10000 --solver ./libcnlp_mysolver.so`.
 
 ## 4. Using it without the registry
 

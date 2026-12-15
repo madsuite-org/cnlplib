@@ -12,7 +12,7 @@ symbol prefix each (`CNLPModel("@grid", :acopf, ...)`), and any number of instan
 
 ```julia
 using CNLPLib, MadNLP
-m = CNLPModel("@lv", :wood, 1000)   # installed from the registry on first use
+m = CNLPModel("@lv", :lv20_chained_wood, 1000)   # installed from the registry on first use
 res = madnlp(m)
 ```
 

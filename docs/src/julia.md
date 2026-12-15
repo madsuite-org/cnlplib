@@ -11,7 +11,7 @@ and the Julia side of the solver interface (`cnlp_solver.h`).
 ```julia
 using CNLPLib, MadNLP
 
-m = CNLPModel("@lv", :wood, 10000)                   # the registry's lv library, model wood
+m = CNLPModel("@lv", :lv20_chained_wood, 10000)                   # the registry's lv library, model lv20_chained_wood
 m = CNLPModel("@emp", :acp, "pglib_opf_case118_ieee")  # a data-set file, by name
 m = CNLPModel("/path/to/libmymodel.so", 1000)        # a path: library file or bundle directory
 res = madnlp(m)
@@ -25,7 +25,7 @@ command, Julia and Python. `name@nightly` is the nightly build; `CNLPLib.update!
 fetches a newer release. `CNLPLib.load(path)` bypasses the lookup.
 
 A library may carry several models, each under its own symbol prefix: the symbol selects
-one (`:wood` binds `wood_new`, `wood_obj`, ...). Without a symbol the prefix defaults to
+one (`:lv20_chained_wood` binds `lv20_chained_wood_new`, `lv20_chained_wood_obj`, ...). Without a symbol the prefix defaults to
 the library name. The arguments instantiate the model, one per field of its schema, in
 the library's order; a table is a vector of named tuples:
 
@@ -33,7 +33,7 @@ the library's order; a table is a vector of named tuples:
 m = CNLPModel("@mymodel", [(i = 1, pd = 0.4), (i = 2, pd = 0.3)], [0.9, 0.9], 100.0)
 ```
 
-`available_models(lib)`, `argtype(lib, :wood)` and `schema_json(lib, :wood)` say what a
+`available_models(lib)`, `argtype(lib, :lv20_chained_wood)` and `schema_json(lib, :lv20_chained_wood)` say what a
 library carries and what each model takes. `variables(m)`, `constraints(m)` and `parameters(m)`
 are the model's named blocks, for `solution(res, variables(m, :pg))`, `multipliers`,
 `multipliers_L`, `multipliers_U`, and `value` / `value!` on parameters.
