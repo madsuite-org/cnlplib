@@ -61,6 +61,10 @@ on:
         description: Runner labels for the host builds, as JSON (no GPU needed)
         default: '["self-hosted", "shin-compute"]'
         type: string
+      macos-runs-on:
+        description: Runner labels for the macOS build, as JSON (a self-hosted Mac, e.g. '["self-hosted", "macOS"]', where GitHub's macOS runners are short)
+        default: '["macos-latest"]'
+        type: string
       examodelscompiler-rev:
         description: Take ExaModelsCompiler from this ExaModels.jl revision instead of the registry
         default: ""
@@ -136,6 +140,7 @@ jobs:
           DEVICE: ${{ inputs.device }}
           GPU: ${{ inputs.runs-on }}
           CPU: ${{ inputs.cpu-runs-on }}
+          MACOS: ${{ inputs.macos-runs-on }}
           PLATFORMS: ${{ inputs.platforms }}
         run: |
           echo "chunks=$(seq 0 $(( ${{ inputs.chunks }} - 1 )) | jq -sc 'map(tostring)')" >> "$GITHUB_OUTPUT"
@@ -145,10 +150,10 @@ jobs:
               lib: "lib/lib{0}.so", cc: "cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c -ldl -lm"}]')
           [ -z "$DEVICE" ] || v=$(echo "$v" | jq -c --arg d "$DEVICE" --arg gpu "$GPU" \
               '. + [.[0] + {name: $d, device: $d, platform: ("linux-x86_64-" + $d), runs: $gpu}]')
-          # the host build on other platforms, on GitHub's runners
-          v=$(echo "$v" | jq -c --argjson p "$PLATFORMS" '. + [
+          # the host build on other platforms, on GitHub's runners (macOS: `macos-runs-on`)
+          v=$(echo "$v" | jq -c --argjson p "$PLATFORMS" --arg mac "$MACOS" '. + [
               {"linux-aarch64": {runs: "[\"ubuntu-24.04-arm\"]", lib: "lib/lib{0}.so", cc: .[0].cc},
-               "macos-aarch64": {runs: "[\"macos-latest\"]", lib: "lib/lib{0}.dylib", cc: "cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c"},
+               "macos-aarch64": {runs: $mac, lib: "lib/lib{0}.dylib", cc: "cc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c"},
                "windows-x86_64": {runs: "[\"windows-latest\"]", lib: "bin/lib{0}.dll", cc: "gcc -std=c99 -O2 -o smoke cnlplib/scripts/smoke.c"}}
               | to_entries[] | select(.key as $k | $p | index($k))
               | {name: .key, device: "", platform: .key} + .value]')
